@@ -14,6 +14,9 @@ final class ApexHostRows: HostCarrier, HostHistory {
     private let settings: ApexManagerSettings
     private let log: ApexLog
 
+    /// The rows are changed from the driver's queue and looked at from the app's: one at a time.
+    private let lock = NSRecursiveLock()
+
     /// Hands pump events to the app.
     var emit: (([NewPumpEvent]) -> Void)?
     /// The pump accepted our bolus: its first row was handed over.
@@ -35,6 +38,8 @@ final class ApexHostRows: HostCarrier, HostHistory {
     // What the driver hands out
 
     func carry(_ write: HostWrite, serial: String) {
+        lock.lock()
+        defer { lock.unlock() }
         switch write {
         case let .earlyBolus(row): earlyBolus(row)
         case let .bolus(row): bolus(row)
@@ -119,6 +124,8 @@ final class ApexHostRows: HostCarrier, HostHistory {
     }
 
     func tbrStarted(serial: String, startAtMs: Int, rate: Double, minutes: Int, type: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
         let new = ApexManagerState.RunningTbr(
             syncId: "apex-tbr-o\(startAtMs)", startMs: startAtMs, rate: rate, endMs: startAtMs + minutes * ApexClock.minuteMs
         )
@@ -131,6 +138,8 @@ final class ApexHostRows: HostCarrier, HostHistory {
     }
 
     func tbrStopped(serial: String, endAtMs: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
         guard let row = running else { return false }
         let cut = endAtMs < row.endMs
         emit?(closeRunning(at: endAtMs))
@@ -139,6 +148,8 @@ final class ApexHostRows: HostCarrier, HostHistory {
 
     /// The row that runs has run its length: it is handed over as final. Looked at with every status.
     func settle() {
+        lock.lock()
+        defer { lock.unlock() }
         guard let row = running, row.endMs <= Self.nowMs() else { return }
         emit?(closeRunning(at: row.endMs))
     }
