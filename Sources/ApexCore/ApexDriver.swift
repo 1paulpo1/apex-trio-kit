@@ -84,6 +84,7 @@ public final class ApexDriver {
     public func start() {
         if pumpState.serialNumber.isEmpty { pumpState.serialNumber = preferences.serialNumber }
         heartbeatOverdue.start(nowMs: time.nowMs())
+        link.connect("start")
     }
 
     /// Looked at by the app every `HeartbeatOverdue.checkMs`: when the heartbeat is overdue, the pump is asked in its turn.
@@ -93,7 +94,7 @@ public final class ApexDriver {
         overdueWaiting = true
         queue.async { [self] in
             overdueWaiting = false
-            _ = heartbeatOverdue.ask()
+            if linkUp() { _ = heartbeatOverdue.ask() }
         }
     }
 
@@ -125,10 +126,22 @@ public final class ApexDriver {
         }
     }
 
+    /// How long a command waits for the link to come up before it is given back as not done.
+    public static let linkWaitMs = 20_000
+
+    /// True when the link is up, asked for and waited for when it is not. Run on the driver's queue.
+    private func linkUp() -> Bool {
+        if manager.linked { return true }
+        link.connect("command")
+        let until = time.uptimeMs() + Self.linkWaitMs
+        while !manager.linked && time.uptimeMs() < until { time.sleep(ms: 200) }
+        return manager.linked
+    }
+
     /// Why no insulin command goes now, or nil when one may: the pump is stopped, under an alarm, locked,
     /// not reconciled yet, or has extended boluses allowed. Run on the driver's queue.
     private func refusedByPumpState() -> ApexMessage? {
-        if !manager.linked { return .notConnected }
+        if !linkUp() { return .notConnected }
         if pumpState.takesNoCommands { return .pumpNotTakingCommands }
         if !heartbeatTick.startIfNeeded() { return .noReconciliation }
         if pumpState.settings?.extendedBolusAllowed == true {
@@ -183,7 +196,7 @@ public final class ApexDriver {
     /// hour rates, U/h, see `ApexPumpState.buildBasalSlots`. The completion gets nil on success, else what did not match.
     public func setBasalSchedule(_ rates: [Double], completion: @escaping (String?) -> Void) {
         queue.async { [self] in
-            if !manager.linked {
+            if !linkUp() {
                 completion(ApexMessage.notConnected.text)
                 return
             }
@@ -202,7 +215,7 @@ public final class ApexDriver {
     /// The first connection to a pump being paired: a status read in its turn, since the pump accepts a
     /// link before it has looked at the password. The completion gets true when the pump answered.
     public func pair(completion: @escaping (Bool) -> Void) {
-        queue.async { [self] in completion(manager.readStatus() != nil) }
+        queue.async { [self] in completion(linkUp() && manager.readStatus() != nil) }
     }
 
     /// Set the pump up for the app, in its turn, see `ApexPumpSetup.setupForApp`.

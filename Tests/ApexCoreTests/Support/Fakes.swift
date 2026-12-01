@@ -44,7 +44,9 @@ final class TestPreferences: ApexPreferences {
     var alarmDuration = ApexSettings.alarmDurationNormal
     var traceEnabled = true
     var pumpRegisteredAtMs = 0
-    var btPassword: Int?
+    var btPassword = "000000"
+    var btPasswordAlternate = ""
+    var pumpAddress = ""
     var exactBasal = "off"
     var refillEvent = false
     var maxBolusUnits = 6.0

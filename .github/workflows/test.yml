@@ -25,9 +25,8 @@ jobs:
             build.log
             test.log
 
-  # The same on macOS, asked for by hand: a macOS minute counts as ten.
+  # The same on macOS, where the Bluetooth link builds too.
   core-macos:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

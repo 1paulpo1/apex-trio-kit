@@ -49,8 +49,15 @@ public protocol ApexPreferences: AnyObject {
     /// The moment the host app registered this pump, UTC milliseconds: no row is dated before it.
     var pumpRegisteredAtMs: Int { get }
 
-    /// The Bluetooth password of the pump as the user gave it; nil when none was given.
-    var btPassword: Int? { get set }
+    /// The Bluetooth password of the pump as the user gave it, six digits; empty when none was given.
+    /// A pump with no password is entered as `000000`.
+    var btPassword: String { get set }
+
+    /// The other reading of the password after a change, tried once when the first is refused; empty when none.
+    var btPasswordAlternate: String { get set }
+
+    /// What the phone knows the paired pump by: the identifier the phone's Bluetooth gave it; empty when none.
+    var pumpAddress: String { get }
 
     /// How the basal is recorded, see `ExactBasalMode`: "off" or "heartbeat".
     var exactBasal: String { get }
@@ -106,6 +113,9 @@ public protocol ApexLink: AnyObject {
 
     /// Send one request. Returns when the stack confirmed the write, true, or refused it, false.
     func write(_ bytes: [UInt8]) -> Bool
+
+    /// Ask for a link, for the reason given. With a link up or on its way this asks for nothing new.
+    func connect(_ reason: String)
 
     /// Drop the link, for the reason given.
     func drop(_ reason: String)

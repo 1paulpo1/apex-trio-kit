@@ -135,8 +135,8 @@ public final class ApexPumpSetup {
         return Outcome(failure: nil, enacted: true)
     }
 
-    /// A new random Bluetooth password for the pump. Both readings the pump may take are returned, to be
-    /// stored before the link comes back: the first is presented, the second once if the first is refused.
+    /// A new random Bluetooth password for the pump. Both readings the pump may take are stored before
+    /// the link comes back, and returned: the first is presented, the second once if the first is refused.
     /// The password is not shown: it is on the pump's status screen, as B/P.
     public func changeBtPassword() -> (outcome: Outcome, candidates: [String]) {
         if !manager.linked { return (failed(ApexMessage.notConnected.text), []) }
@@ -148,10 +148,13 @@ public final class ApexPumpSetup {
             notifier.post(.pumpSettings, detail: "\(ApexMessage.passwordChangeFailed.text), \(failure.text)", urgent: true)
             return (failed(failure.text), [])
         }
-        preferences.btPassword = value
+        // Both readings are stored before the link, which the pump drops after a change, comes back.
+        let candidates = ApexBtPassword.candidatesFor(value)
+        preferences.btPassword = candidates[0]
+        preferences.btPasswordAlternate = candidates[1]
         log.info("Apex: the pump has a new Bluetooth password")
         notifier.post(.pumpSettings, detail: "the pump has a new Bluetooth password", urgent: false)
-        return (Outcome(failure: nil, enacted: true), ApexBtPassword.candidatesFor(value))
+        return (Outcome(failure: nil, enacted: true), candidates)
     }
 
     private func failed(_ text: String) -> Outcome {
