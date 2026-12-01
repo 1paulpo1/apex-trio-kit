@@ -21,8 +21,17 @@ public final class MemoryStore: ApexStore {
     private var contents: Contents
     private var broken: CodeFaultError?
 
-    /// Called after everything a transaction stored is kept, with the new contents: a store on disk writes them here.
+    /// Called with the new contents after a change is kept: at the end of a transaction that ran to its
+    /// end, and after every change made outside one. A store on disk writes them here.
     public var onKept: ((Contents) -> Void)?
+
+    /// How many transactions are under way, one inside the other.
+    private var depth = 0
+
+    /// A change was made: outside a transaction it is kept at once.
+    private func changed() {
+        if depth == 0 { onKept?(contents) }
+    }
 
     public init(_ contents: Contents = Contents()) {
         self.contents = contents
@@ -49,6 +58,8 @@ public final class MemoryStore: ApexStore {
         let kept = contents
         let brokenBefore = broken
         broken = nil
+        depth += 1
+        defer { depth -= 1 }
         do {
             let result = try block()
             if let fault = broken {
@@ -57,7 +68,8 @@ public final class MemoryStore: ApexStore {
                 throw fault
             }
             broken = brokenBefore
-            onKept?(contents)
+            // The outermost transaction keeps the change; one inside another leaves it to that one.
+            if depth == 1 { onKept?(contents) }
             return result
         } catch {
             contents = kept
@@ -76,6 +88,7 @@ public final class MemoryStore: ApexStore {
         lock.lock()
         defer { lock.unlock() }
         contents.snapshots[serial, default: [:]][kind.rawValue] = snapshot
+        changed()
     }
 
     public func cells(_ serial: String) -> [BolusCell] {
@@ -104,6 +117,7 @@ public final class MemoryStore: ApexStore {
         list.removeAll { $0.id == stored.id }
         list.append(stored)
         contents.cells[serial] = list
+        changed()
         return stored
     }
 
@@ -111,6 +125,7 @@ public final class MemoryStore: ApexStore {
         lock.lock()
         defer { lock.unlock() }
         contents.cells[serial]?.removeAll { ids.contains($0.id) }
+        changed()
     }
 
     public func clock(_ serial: String) -> ClockOffset? {
@@ -127,6 +142,7 @@ public final class MemoryStore: ApexStore {
             reason: offset.reason, bolusCount: bolusCount
         ))
         contents.clocks[serial] = offset
+        changed()
     }
 
     public func clockLog(_ serial: String) -> [ClockLogEntry] {
@@ -139,6 +155,7 @@ public final class MemoryStore: ApexStore {
         lock.lock()
         defer { lock.unlock() }
         contents.clockLogs[serial]?.removeAll { $0.writtenAtMs < olderThanMs }
+        changed()
     }
 
     public func dropClockLogAbove(_ serial: String, bolusCount: Int) -> Int {
@@ -147,6 +164,7 @@ public final class MemoryStore: ApexStore {
         guard let log = contents.clockLogs[serial] else { return 0 }
         let left = log.filter { $0.bolusCount <= bolusCount }
         contents.clockLogs[serial] = left
+        changed()
         return log.count - left.count
     }
 
@@ -160,6 +178,7 @@ public final class MemoryStore: ApexStore {
         lock.lock()
         defer { lock.unlock() }
         contents.states[serial, default: [:]][key] = value
+        changed()
     }
 
     public func forgetPump(_ serial: String) {
@@ -170,5 +189,6 @@ public final class MemoryStore: ApexStore {
         contents.clocks[serial] = nil
         contents.clockLogs[serial] = nil
         contents.states[serial] = nil
+        changed()
     }
 }

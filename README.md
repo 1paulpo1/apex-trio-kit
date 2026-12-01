@@ -8,12 +8,15 @@ moved to Swift. The aim is a pump kit for [Trio](https://github.com/nightscout/T
 
 **Not ready. Not tested on a pump. Not for use on a person.**
 
-- Done: the core, a plain Swift package `ApexCore` with no Apple frameworks in it. It holds the
-  protocol, the account of boluses and basal, the daily statistics, the pump clock, the
+- Done and tested: the core, a plain Swift package `ApexCore` with no Apple frameworks in it. It
+  holds the protocol, the account of boluses and basal, the daily statistics, the pump clock, the
   reconciliation at the pump's heartbeat, the request and answer exchange and the commands.
   It builds, and its tests pass (see the Actions tab).
-- Not done yet: the Bluetooth link (CoreBluetooth), the store on disk, the LoopKit `PumpManager`
-  and its screens, the build inside Trio.
+- Written, builds, not tried on a pump: the Bluetooth link on CoreBluetooth, `ApexBluetooth`.
+- Written, not tried: the Trio side in `TrioAdapter` (the LoopKit `PumpManager`, the store on
+  disk, the pairing screen and the pump screen). These files are built inside a fork of Trio,
+  not by this package.
+- Not done yet: tests on a pump.
 
 The app's side is behind protocols in `Sources/ApexCore/Host`: the link (`ApexLink`), the store
 (`ApexStore`), the settings, the alerts and the host's history.
@@ -49,11 +52,13 @@ See [DISCLAIMER.md](DISCLAIMER.md).
 
 **Не готов. Не проверен на помпе. Не для использования на человеке.**
 
-- Сделано: ядро, обычный Swift-пакет `ApexCore` без библиотек Apple. В нём протокол, учёт болюсов
-  и базала, суточная статистика, часы помпы, сверка на пульсе помпы, обмен «запрос — ответ» и
-  команды. Оно собирается, и его тесты проходят (см. вкладку Actions).
-- Ещё не сделано: связь по Bluetooth (CoreBluetooth), хранилище на диске, `PumpManager` для LoopKit
-  и его экраны, сборка внутри Trio.
+- Сделано и проверено тестами: ядро, обычный Swift-пакет `ApexCore` без библиотек Apple. В нём
+  протокол, учёт болюсов и базала, суточная статистика, часы помпы, сверка на пульсе помпы, обмен
+  «запрос — ответ» и команды. Оно собирается, и его тесты проходят (см. вкладку Actions).
+- Написано, собирается, на помпе не проверено: связь по Bluetooth на CoreBluetooth, `ApexBluetooth`.
+- Написано, не проверено: сторона Trio в `TrioAdapter` (`PumpManager` для LoopKit, хранилище на
+  диске, экран подключения и экран помпы). Эти файлы собираются внутри форка Trio, а не этим пакетом.
+- Ещё не сделано: проверка на помпе.
 
 Сторона приложения отделена протоколами в `Sources/ApexCore/Host`: связь (`ApexLink`), хранилище
 (`ApexStore`), настройки, уведомления и история приложения.
