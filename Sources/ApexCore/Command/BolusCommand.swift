@@ -1,0 +1,106 @@
+/// A bolus of ours, from the order to its end, all in one turn. Nothing is read of the pump
+/// around it: the command itself shows whether the link works, and a pump that takes no command
+/// (an alarm, waiting for priming) refuses it. The journal is read only at the heartbeat.
+///
+/// 1. The bolus: a state of the whole driver, see `ApexBolusDelivery`: nothing is asked of the pump in it.
+///    The moment the pump accepts it, our picture of it is opened and its row goes to the host app at the
+///    ordered dose, see `BolusAccount.commandAccepted`. While it runs, the picture keeps the progress frames.
+/// 2. It ends with the completion frame, the accepted cancel, or the end by the ordered dose (see
+///    `BolusTiming`) and five seconds more. The picture keeps what the pump showed last, the cancel and
+///    the completion. When the pump's last word was seen and it gave less than ordered, the row shows
+///    that at once, see `BolusAccount.seenRow`.
+/// 3. The reconciliation at the next heartbeat with no bolus running holds the picture against the
+///    pump's records and its total, and closes it, see `BolusReconciliation`. A heartbeat noted during the
+///    bolus is answered as a heartbeat once the bolus ends.
+public final class BolusCommand {
+
+    private let log: ApexLog
+    private let delivery: ApexBolusDelivery
+    private let store: ApexStore
+    private let carrier: HostCarrier
+    private let pumpState: ApexPumpState
+    private let heartbeatTick: HeartbeatTick
+    private let trace: ApexTrace
+
+    public init(
+        _ log: ApexLog, _ delivery: ApexBolusDelivery, _ store: ApexStore, _ carrier: HostCarrier,
+        _ pumpState: ApexPumpState, _ heartbeatTick: HeartbeatTick, _ trace: ApexTrace
+    ) {
+        self.log = log
+        self.delivery = delivery
+        self.store = store
+        self.carrier = carrier
+        self.pumpState = pumpState
+        self.heartbeatTick = heartbeatTick
+        self.trace = trace
+    }
+
+    /// What the command reports: `success` false with `enacted` true is a bolus that fell short.
+    public struct Result: Equatable {
+        public let success: Bool
+        public let enacted: Bool
+        public let deliveredUnits: Double
+        public let failure: ApexMessage?
+    }
+
+    /// Deliver `asked` U as a bolus of the type `type`, the host app's name for it, for example SMB or NORMAL.
+    /// `onProgress` gets what the pump reported delivered so far, U.
+    public func deliver(asked: Double, type: String, serial: String, onProgress: (Double) -> Void = { _ in }) -> Result {
+        let units = ApexProtocol.onStep(asked)
+        if abs(units - asked) > 1e-9 {
+            log.warn("Apex: a bolus of \(asked) U is not on the pump's step, delivering \(units) U")
+        }
+        if units <= 0.0 { return Result(success: false, enacted: false, deliveredUnits: 0.0, failure: .bolusZero) }
+        let account = BolusAccount(store, serial)
+        var action: Action?
+        var heartbeatDuringBolus: Int?
+        // Settings not read yet: the slow speed, the longer wait, is the safe one.
+        let slow = pumpState.settings?.lowBolusSpeed != false
+        let outcome = delivery.bolus(
+            units: units,
+            durationMs: BolusTiming.durationMs(units: units, slowSpeed: slow),
+            onAccepted: { atMs in
+                let accepted = account.commandAccepted(acceptedAtMs: atMs, units: units, type: type)
+                action = accepted.action
+                carrier.carry(.earlyBolus(accepted.row), serial: serial)
+                trace.event(.state, "bolus_accepted", ["order": atMs, "units": units, "type": type])
+            },
+            onProgress: { delivered in
+                onProgress(delivered)
+                if let running = action { action = account.progress(running, seenUnits: delivered) }
+            },
+            onHeartbeat: { atMs in
+                heartbeatDuringBolus = atMs
+                log.info("Apex: heartbeat during our bolus: no reconciliation while it runs, it is answered when the bolus ends")
+            }
+        )
+        guard case let .delivered(delivered) = outcome, let order = action else {
+            let failure: ApexMessage = outcome == .refused ? .refusedByPump : .bolusFailed
+            log.error("Apex: bolus of \(units) U not started, \(failure.text)")
+            trace.event(.state, "bolus_not_started", ["units": units, "outcome": "\(outcome)"])
+            // A heartbeat that came while the command was sent is answered as a heartbeat.
+            if let noted = heartbeatDuringBolus ?? delivery.takeNotedHeartbeat() { heartbeatTick.run(heartbeatAtMs: noted) }
+            return Result(success: false, enacted: false, deliveredUnits: 0.0, failure: failure)
+        }
+        let ended = account.finished(
+            order, reportedUnits: delivered.reportedUnits, frames: delivered.frames, cancelPressed: delivered.cancelPressed,
+            cancelAccepted: delivered.cancelled, completed: delivered.completed
+        )
+        if let seen = account.seenRow(ended) {
+            log.info("Apex: the pump's last word on our bolus of \(units) U says \(seen.amountUnits) U: the row shows it until the reconciliation")
+            carrier.carry(.bolus(seen), serial: serial)
+        }
+        let answered = heartbeatDuringBolus.map { heartbeatTick.run(heartbeatAtMs: $0) } ?? true
+        let given = delivered.reportedUnits
+        trace.event(.state, "bolus_done", [
+            "order": order.acceptedAtMs, "units": given, "frames": delivered.frames, "completed": delivered.completed,
+            "cancel_pressed": delivered.cancelPressed, "cancelled": delivered.cancelled, "answered": answered
+        ])
+        let short = units - given >= ApexProtocol.doseScale
+        if short && !delivered.cancelled {
+            log.error("Apex: the pump delivered \(given) U of the \(units) U ordered")
+            return Result(success: false, enacted: true, deliveredUnits: given, failure: .bolusShort)
+        }
+        return Result(success: true, enacted: true, deliveredUnits: given, failure: nil)
+    }
+}
