@@ -29,6 +29,10 @@ swift build
 swift test
 ```
 
+## License
+
+GNU Affero General Public License, version 3: see [LICENSE](LICENSE).
+
 ## Disclaimer
 
 See [DISCLAIMER.md](DISCLAIMER.md).
@@ -63,6 +67,10 @@ See [DISCLAIMER.md](DISCLAIMER.md).
 swift build
 swift test
 ```
+
+## Лицензия
+
+GNU Affero General Public License, версия 3: см. [LICENSE](LICENSE).
 
 ## Отказ от ответственности
 
