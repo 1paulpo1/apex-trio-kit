@@ -83,8 +83,8 @@ final class ApexPumpScreenModel: ObservableObject {
         pumpManager.driver.setupForApp { [weak self] outcome in
             DispatchQueue.main.async {
                 guard let self else { return }
-                busy = false
-                message = outcome.failure ?? (outcome.enacted ? "The pump is set up for the app." : "The pump was set up already.")
+                self.busy = false
+                self.message = outcome.failure ?? (outcome.enacted ? "The pump is set up for the app." : "The pump was set up already.")
             }
         }
     }
