@@ -27,7 +27,7 @@ jobs:
 
   # The same on macOS, where the Bluetooth link builds too.
   core-macos:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Swift version
