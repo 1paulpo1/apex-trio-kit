@@ -1,5 +1,6 @@
 import ApexBluetooth
 import ApexCore
+import Foundation
 import LoopKit
 import SwiftUI
 
@@ -16,6 +17,9 @@ final class ApexPumpScreenModel: ObservableObject {
     @Published var heartbeatPeriod: Int
     @Published var message = ""
     @Published var busy = false
+    @Published var isSuspended = false
+    @Published var actionBusy = false
+    @Published var actionError: String?
 
     private let pumpManager: ApexPumpManager
     private var timer: Timer?
@@ -42,6 +46,7 @@ final class ApexPumpScreenModel: ObservableObject {
     private func read() {
         let pump = pumpManager.driver.pumpState
         let state = pumpManager.settings.state
+        isSuspended = pump.isInitialized && pump.suspended
         var now: [Line] = []
         now.append(Line(name: "Serial number", value: state.serialNumber))
         now.append(Line(name: "Link", value: "\(pumpManager.link.state)"))
@@ -76,6 +81,28 @@ final class ApexPumpScreenModel: ObservableObject {
         pumpManager.settings.update { $0.heartbeatPeriod = minutes }
     }
 
+    func suspend() { perform(.suspend) }
+    func resume() { perform(.resume) }
+
+    private enum Action { case suspend, resume }
+
+    private func perform(_ action: Action) {
+        actionBusy = true
+        actionError = nil
+        let done: (Error?) -> Void = { [weak self] error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.actionBusy = false
+                if let error { self.actionError = error.localizedDescription }
+                self.read()
+            }
+        }
+        switch action {
+        case .suspend: pumpManager.suspendDelivery(completion: done)
+        case .resume: pumpManager.resumeDelivery(completion: done)
+        }
+    }
+
     /// Set the pump up for the app: the settings the driver needs, see `ApexPumpSetup.setupForApp`.
     func setupForApp() {
         busy = true
@@ -102,6 +129,8 @@ struct ApexPumpScreen: View {
     let remove: () -> Void
 
     @State private var askRemove = false
+    @State private var askSuspend = false
+    @State private var askResume = false
 
     var body: some View {
         Form {
@@ -113,6 +142,102 @@ struct ApexPumpScreen: View {
                         Text(line.value).foregroundColor(.secondary)
                     }
                 }
+            }
+            Section(
+                header: Text(String(
+                    localized: "Delivery",
+                    comment: "Apex pump screen section for suspend and resume"
+                )),
+                footer: Text(String(
+                    localized: "Suspending stops all insulin until you resume it. The app does not restart delivery on its own.",
+                    comment: "Apex pump screen footer explaining indefinite suspend"
+                ))
+            ) {
+                if model.isSuspended {
+                    Button(String(
+                        localized: "Resume Delivery",
+                        comment: "Apex button that starts insulin delivery again"
+                    )) {
+                        askResume = true
+                    }
+                    .disabled(model.actionBusy || model.busy)
+                    .confirmationDialog(
+                        Text(String(
+                            localized: "Resume insulin delivery?",
+                            comment: "Apex confirmation title before resuming delivery"
+                        )),
+                        isPresented: $askResume,
+                        titleVisibility: .visible
+                    ) {
+                        Button(String(
+                            localized: "Resume Delivery",
+                            comment: "Apex confirmation button that starts insulin delivery"
+                        )) {
+                            model.resume()
+                        }
+                        Button(String(
+                            localized: "Cancel",
+                            comment: "Apex confirmation dialog cancel button"
+                        ), role: .cancel) {}
+                    } message: {
+                        Text(String(
+                            localized: "The pump will resume the scheduled basal rate. The loop may then set a temporary basal.",
+                            comment: "Apex confirmation message before resuming delivery"
+                        ))
+                    }
+                } else {
+                    Button(String(
+                        localized: "Suspend Delivery",
+                        comment: "Apex button that stops all insulin delivery"
+                    ), role: .destructive) {
+                        askSuspend = true
+                    }
+                    .disabled(model.actionBusy || model.busy)
+                    .confirmationDialog(
+                        Text(String(
+                            localized: "Suspend insulin delivery?",
+                            comment: "Apex confirmation title before stopping delivery"
+                        )),
+                        isPresented: $askSuspend,
+                        titleVisibility: .visible
+                    ) {
+                        Button(String(
+                            localized: "Suspend Delivery",
+                            comment: "Apex confirmation button that stops all insulin delivery"
+                        ), role: .destructive) {
+                            model.suspend()
+                        }
+                        Button(String(
+                            localized: "Cancel",
+                            comment: "Apex confirmation dialog cancel button"
+                        ), role: .cancel) {}
+                    } message: {
+                        Text(String(
+                            localized: "The pump will stop all insulin delivery until you resume it. The app will not restart it on its own.",
+                            comment: "Apex confirmation message before stopping delivery"
+                        ))
+                    }
+                }
+                if model.actionBusy {
+                    ProgressView()
+                }
+            }
+            .alert(
+                Text(String(
+                    localized: "Delivery not changed",
+                    comment: "Apex alert title after a suspend or resume failure"
+                )),
+                isPresented: Binding(
+                    get: { model.actionError != nil },
+                    set: { if !$0 { model.actionError = nil } }
+                )
+            ) {
+                Button(String(
+                    localized: "OK",
+                    comment: "Apex delivery error alert dismiss button"
+                ), role: .cancel) {}
+            } message: {
+                Text(model.actionError ?? "")
             }
             Section(
                 header: Text("Driver"),
@@ -127,7 +252,7 @@ struct ApexPumpScreen: View {
             }
             Section(footer: Text(model.message)) {
                 Button("Set the pump up for the app") { model.setupForApp() }
-                    .disabled(model.busy)
+                    .disabled(model.busy || model.actionBusy)
             }
             Section(footer: Text("This driver is for bench tests only. It is not tested for use on a person.")) {
                 Button("Remove pump", role: .destructive) { askRemove = true }
