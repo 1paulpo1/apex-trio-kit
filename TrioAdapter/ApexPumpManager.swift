@@ -41,6 +41,7 @@ final class ApexPumpManager: DeviceManager {
     private var basalKind = ""
     private var basalSince = Date()
     private var lastReservoir = -1.0
+    private var lastSuspended: Bool?
     private var waitingEvents: [NewPumpEvent] = []
     private var started = false
     private var watch: DispatchSourceTimer?
@@ -142,6 +143,9 @@ final class ApexPumpManager: DeviceManager {
         watch = nil
         link.release("pump removed")
         store.forgetPump(settings.state.serialNumber)
+        lock.lock()
+        lastSuspended = nil
+        lock.unlock()
         settings.update { state in
             state.onboarded = false
             state.rows = []
@@ -168,6 +172,7 @@ final class ApexPumpManager: DeviceManager {
     private func pumpChanged(_ change: ApexPumpState.Change) {
         switch change {
         case .status:
+            noteDeliveryChange()
             rows.settle()
             reportReservoir()
             refreshStatus()
@@ -178,6 +183,38 @@ final class ApexPumpManager: DeviceManager {
         case .connection, .picture:
             break
         }
+    }
+
+    /// A status transition is the proof and the moment of a delivery change. The first status after
+    /// launch only sets the baseline: a suspend or resume from while the app was not running is not
+    /// backfilled. A transition to suspended cuts a stale/running TBR row before the suspend event.
+    private func noteDeliveryChange() {
+        let pump = driver.pumpState
+        guard let card = pump.statusCard else {
+            lock.lock()
+            lastSuspended = nil
+            lock.unlock()
+            return
+        }
+        let suspended = card.status.suspended
+        lock.lock()
+        let before = lastSuspended
+        lastSuspended = suspended
+        lock.unlock()
+        guard let before else {
+            if suspended {
+                _ = rows.tbrStopped(serial: pump.serialNumber, endAtMs: card.readAtMs)
+            }
+            return
+        }
+        guard before != suspended else { return }
+        if suspended {
+            _ = rows.tbrStopped(serial: pump.serialNumber, endAtMs: card.readAtMs)
+        }
+        rows.carry(
+            suspended ? .suspend(atMs: card.readAtMs) : .resume(atMs: card.readAtMs),
+            serial: pump.serialNumber
+        )
     }
 
     /// Pump events for the app. Without a delegate yet they wait for it: a row the driver wrote is not lost.

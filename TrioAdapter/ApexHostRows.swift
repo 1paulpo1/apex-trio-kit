@@ -45,6 +45,8 @@ final class ApexHostRows: HostCarrier, HostHistory {
         case let .bolus(row): bolus(row)
         case let .tbr(row): tbr(row)
         case let .stopTbr(stop): _ = tbrStopped(serial: serial, endAtMs: stop.endMs)
+        case let .suspend(atMs): emit?([deliveryEvent(suspended: true, atMs: atMs)])
+        case let .resume(atMs): emit?([deliveryEvent(suspended: false, atMs: atMs)])
         case let .notice(notice): onNotice?(notice)
         case .refill: break
         case .openLoop: onOpenLoop?()
@@ -99,6 +101,20 @@ final class ApexHostRows: HostCarrier, HostHistory {
             deliveredUnits: final ? units : nil, insulinType: insulinType(), automatic: type == Self.smb, isMutable: !final
         )
         return NewPumpEvent(date: start, dose: dose, raw: raw, title: "Apex bolus", type: .bolus)
+    }
+
+    private func deliveryEvent(suspended: Bool, atMs: Int) -> NewPumpEvent {
+        let title = suspended
+            ? String(localized: "Suspended", comment: "Pump event title for the Apex pump stopping delivery")
+            : String(localized: "Resume", comment: "Pump event title for the Apex pump resuming delivery")
+        let raw = Data("apex-delivery-\(suspended ? "stop" : "start")-\(atMs)".utf8)
+        return NewPumpEvent(
+            date: Self.date(atMs),
+            dose: nil,
+            raw: raw,
+            title: title,
+            type: suspended ? .suspend : .resume
+        )
     }
 
     // Temporary basal rows

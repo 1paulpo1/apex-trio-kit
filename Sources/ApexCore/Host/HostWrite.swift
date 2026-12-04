@@ -25,6 +25,10 @@ public enum HostWrite: Equatable {
     case earlyBolus(EarlyBolus)
     case tbr(Tbr)
     case stopTbr(StopTbr)
+    /// The pump stopped delivery. `atMs` is when the app learned it from Status V1.
+    case suspend(atMs: Int)
+    /// The pump started delivery. `atMs` is when the app learned it from Status V1.
+    case resume(atMs: Int)
     case notice(Notice)
     case refill(Refill)
     /// The loop opened: the bolus account could not be settled.
