@@ -3,3 +3,7 @@
 *.xcodeproj/
 DerivedData/
 .DS_Store
+
+# Local design and plan documents for the suspend/resume work
+docs/superpowers/specs/2026-12-04-suspend-resume-design.md
+docs/superpowers/plans/2026-12-04-suspend-resume.md
