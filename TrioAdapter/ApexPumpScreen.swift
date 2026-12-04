@@ -161,13 +161,12 @@ struct ApexPumpScreen: View {
                         askResume = true
                     }
                     .disabled(model.actionBusy || model.busy)
-                    .confirmationDialog(
+                    .alert(
                         Text(String(
                             localized: "Resume insulin delivery?",
                             comment: "Apex confirmation title before resuming delivery"
                         )),
-                        isPresented: $askResume,
-                        titleVisibility: .visible
+                        isPresented: $askResume
                     ) {
                         Button(String(
                             localized: "Resume Delivery",
@@ -177,7 +176,7 @@ struct ApexPumpScreen: View {
                         }
                         Button(String(
                             localized: "Cancel",
-                            comment: "Apex confirmation dialog cancel button"
+                            comment: "Apex confirmation alert cancel button"
                         ), role: .cancel) {}
                     } message: {
                         Text(String(
@@ -193,13 +192,12 @@ struct ApexPumpScreen: View {
                         askSuspend = true
                     }
                     .disabled(model.actionBusy || model.busy)
-                    .confirmationDialog(
+                    .alert(
                         Text(String(
                             localized: "Suspend insulin delivery?",
                             comment: "Apex confirmation title before stopping delivery"
                         )),
-                        isPresented: $askSuspend,
-                        titleVisibility: .visible
+                        isPresented: $askSuspend
                     ) {
                         Button(String(
                             localized: "Suspend Delivery",
@@ -209,7 +207,7 @@ struct ApexPumpScreen: View {
                         }
                         Button(String(
                             localized: "Cancel",
-                            comment: "Apex confirmation dialog cancel button"
+                            comment: "Apex confirmation alert cancel button"
                         ), role: .cancel) {}
                     } message: {
                         Text(String(
