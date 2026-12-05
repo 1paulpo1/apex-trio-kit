@@ -20,6 +20,7 @@ final class ApexPumpScreenModel: ObservableObject {
     @Published var deliveryText = "—"
     @Published var reservoirText = "—"
     @Published var batteryText = "—"
+    @Published var connectionText = "—"
     @Published var pumpLines: [Line] = []
     @Published var statusLines: [Line] = []
     @Published var heartbeatPeriod: Int
@@ -115,6 +116,14 @@ final class ApexPumpScreenModel: ObservableObject {
             batteryText = "\(percent)%"
         } else {
             batteryText = "—"
+        }
+
+        if pumpManager.link.isConnected {
+            connectionText = "Connected"
+        } else if pumpManager.link.isConnecting {
+            connectionText = "Connecting"
+        } else {
+            connectionText = "Not connected"
         }
 
         var pumpNow: [Line] = []
@@ -267,7 +276,7 @@ struct ApexPumpScreen: View {
     }
 
     private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 16) {
             if let image = UIImage(named: "apex-pump", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil) {
                 HStack {
                     Spacer()
@@ -278,31 +287,56 @@ struct ApexPumpScreen: View {
                         .accessibilityHidden(true)
                     Spacer()
                 }
+                .padding(.vertical, 8)
             }
-            HStack(alignment: .top, spacing: 16) {
-                statusBlock("Delivery", model.deliveryText)
-                Spacer(minLength: 8)
-                statusBlock("Reservoir", model.reservoirText)
+
+            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 16) {
+                GridRow(alignment: .top) {
+                    statusBlock("Delivery", model.deliveryText)
+                    statusBlock("Reservoir", model.reservoirText)
+                }
+                GridRow(alignment: .top) {
+                    statusBlock("Battery", model.batteryText)
+                    statusBlock("Connection", model.connectionText)
+                }
             }
-            statusBlock("Battery", model.batteryText)
+
             if let reason = model.settingsDisabledReason {
-                Text(reason).font(.footnote).foregroundColor(.secondary)
+                Text(reason)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
             }
+
             if model.settingsBusy {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text("Writing settings…").font(.footnote).foregroundColor(.secondary)
+                        .controlSize(.small)
+                    Text("Writing settings…")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
+                .padding(.top, 4)
+                .transition(.opacity)
             }
         }
-        .padding(.vertical, 4)
+        .padding(16)
     }
 
     private func statusBlock(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundColor(.secondary)
-            Text(value).font(.headline).monospacedDigit()
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            Text(value)
+                .font(.title3)
+                .fontWeight(.semibold)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var manageSection: some View {
