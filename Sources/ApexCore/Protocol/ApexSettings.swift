@@ -79,6 +79,16 @@ public struct ApexSettings: Equatable, Codable {
         return mine == other
     }
 
+    /// The settings `change` makes of this block, or nil when it changes nothing.
+    ///
+    /// Uses the whole block, not `mirroredFieldsMatch`: `alarmDuration` is not reported by the pump,
+    /// and a change of it alone is still a write.
+    public func changing(_ change: (inout ApexSettings) -> Void) -> ApexSettings? {
+        var wanted = self
+        change(&wanted)
+        return wanted == self ? nil : wanted
+    }
+
     public func toPayload() -> [UInt8] {
         var payload = [UInt8](repeating: 0, count: Payload.payloadLength)
         var switches = 0

@@ -86,4 +86,37 @@ final class ApexSettingsTests: XCTestCase {
         wanted.maxBolusRaw = 320
         XCTAssertFalse(wanted.mirroredFieldsMatch(try decoded()))
     }
+
+    func testChangingOneSafeFieldLeavesEveryOtherFieldAlone() throws {
+        let current = try decoded()
+        let changes: [(String, (inout ApexSettings) -> Void)] = [
+            ("signal", { $0.alarmSignalType = ApexSettings.alarmTypeBoth }),
+            ("duration", { $0.alarmDuration = ApexSettings.alarmDurationShort }),
+            ("brightness", { $0.brightnessLevel = 5 }),
+            ("auto off", { $0.autoOff = false }),
+            ("auto off hours", { $0.autoOffHours = 8 }),
+            ("screen off", { $0.screenTimeoutRaw = 150 }),
+            ("language", { $0.english = false }),
+            ("keypad lock", { $0.keypadLock = false })
+        ]
+        for (name, change) in changes {
+            let wanted = try XCTUnwrap(current.changing(change), name)
+            var expected = current
+            change(&expected)
+            XCTAssertEqual(wanted, expected, name)
+        }
+    }
+
+    func testChangingNothingIsNoChange() throws {
+        XCTAssertNil(try decoded().changing { _ in })
+    }
+
+    func testChangingOnlyTheAlarmDurationIsStillAChange() throws {
+        let current = try decoded()
+        let wanted = try XCTUnwrap(current.changing { $0.alarmDuration = ApexSettings.alarmDurationShort })
+        XCTAssertNotEqual(wanted, current)
+        XCTAssertEqual(wanted.alarmDuration, ApexSettings.alarmDurationShort)
+        // The pump does not report duration, so this helper says they match; `changing` must not use it.
+        XCTAssertTrue(wanted.mirroredFieldsMatch(current))
+    }
 }
