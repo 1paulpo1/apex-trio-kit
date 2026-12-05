@@ -252,6 +252,7 @@ struct ApexPumpScreen: View {
                 Button("Remove pump", role: .destructive) { askRemove = true }
             }
         }
+        .navigationTitle("Apex TruCare III")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button("Done") { done() }

@@ -159,8 +159,9 @@ final class ApexUICoordinator: UINavigationController, PumpManagerOnboarding, Co
                 pumpManager.notifyDelegateOfDeactivation { DispatchQueue.main.async { self.close() } }
             }
         )
-        let screen = UIHostingController(rootView: view)
+        let screen = UIHostingController(rootView: NavigationStack { view })
         screen.title = "Apex TruCare III"
+        setNavigationBarHidden(true, animated: false)
         return screen
     }
 
