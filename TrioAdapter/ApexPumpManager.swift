@@ -257,6 +257,12 @@ final class ApexPumpManager: DeviceManager {
         }
     }
 
+    /// The reservoir the pump last reported; nil until a pump is paired and has answered once.
+    var currentReservoir: Decimal? {
+        guard isOnboarded, driver.pumpState.isInitialized else { return nil }
+        return Decimal(driver.pumpState.reservoirUnits)
+    }
+
     private func fireHeartbeat() {
         lock.lock()
         let wanted = mustProvideBLEHeartbeat
