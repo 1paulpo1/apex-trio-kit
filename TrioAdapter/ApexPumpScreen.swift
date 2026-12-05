@@ -3,6 +3,7 @@ import ApexCore
 import Foundation
 import LoopKit
 import SwiftUI
+import UIKit
 
 /// What the pump screen shows: read from the driver every two seconds while the screen is open.
 final class ApexPumpScreenModel: ObservableObject {
@@ -13,16 +14,30 @@ final class ApexPumpScreenModel: ObservableObject {
         var id: String { name }
     }
 
-    @Published var lines: [Line] = []
+    @Published var settings: ApexSettings?
+    @Published var batteryVolts: Double?
+    @Published var batteryPercent: Int?
+    @Published var deliveryText = "—"
+    @Published var reservoirText = "—"
+    @Published var batteryText = "—"
+    @Published var pumpLines: [Line] = []
+    @Published var statusLines: [Line] = []
     @Published var heartbeatPeriod: Int
     @Published var message = ""
     @Published var busy = false
     @Published var isSuspended = false
+    @Published var pumpLocked = false
+    @Published var hasAlarm = false
+    @Published var unsupported = false
+    @Published var initialized = false
     @Published var actionBusy = false
     @Published var actionError: String?
+    @Published var settingsBusy = false
+    @Published var settingsError: String?
 
     private let pumpManager: ApexPumpManager
     private var timer: Timer?
+    private var openCount = 0
 
     init(_ pumpManager: ApexPumpManager) {
         self.pumpManager = pumpManager
@@ -31,54 +46,132 @@ final class ApexPumpScreenModel: ObservableObject {
     }
 
     func open() {
+        openCount += 1
         read()
+        guard openCount == 1 else { return }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in self?.read() }
     }
 
     func close() {
+        openCount = max(0, openCount - 1)
+        guard openCount == 0 else { return }
         timer?.invalidate()
         timer = nil
     }
 
     var logText: String { pumpManager.log.lines.joined(separator: "\n") }
 
+    var alarmDuration: Int {
+        settings?.alarmDuration ?? pumpManager.settings.state.alarmDuration
+    }
+
+    var settingsDisabledReason: String? {
+        if !initialized { return "Waiting for the pump." }
+        if unsupported { return "This pump's protocol is not supported." }
+        if isSuspended { return "Resume delivery to change settings." }
+        if hasAlarm { return "Clear the pump's alarm to change settings." }
+        if pumpLocked { return "The pump is locked. Unlock it on the pump to change settings." }
+        if settings == nil { return "Waiting for the pump's settings." }
+        return nil
+    }
+
+    var canChangeSettings: Bool {
+        settingsDisabledReason == nil && !settingsBusy && !busy && !actionBusy
+    }
+
     private func read() {
         let pump = pumpManager.driver.pumpState
         let state = pumpManager.settings.state
+
+        initialized = pump.isInitialized
         isSuspended = pump.isInitialized && pump.suspended
-        var now: [Line] = []
-        now.append(Line(name: "Serial number", value: state.serialNumber))
-        now.append(Line(name: "Link", value: "\(pumpManager.link.state)"))
-        now.append(Line(name: "Last answer", value: Self.time(pump.lastConnection)))
-        now.append(Line(name: "Last heartbeat", value: Self.time(pump.lastHeartbeatAtMs)))
+        pumpLocked = pump.locked
+        hasAlarm = !pump.activeAlarmCodes.isEmpty
+        unsupported = pump.unsupported
+        settings = pump.settings
+        batteryVolts = pump.statusV2?.batteryVolts
+        batteryPercent = pump.batteryPercent
+
+        if !pump.isInitialized {
+            deliveryText = "—"
+            reservoirText = "—"
+        } else if pump.suspended {
+            deliveryText = "Suspended"
+            reservoirText = String(format: "%.1f U", pump.reservoirUnits)
+        } else if pump.tbrActive {
+            deliveryText = String(format: "%.3f U/h temp", pump.tbrRate)
+            reservoirText = String(format: "%.1f U", pump.reservoirUnits)
+        } else {
+            deliveryText = String(format: "%.3f U/h", pump.scheduledBasalRate)
+            reservoirText = String(format: "%.1f U", pump.reservoirUnits)
+        }
+
+        if let volts = batteryVolts, let percent = batteryPercent {
+            batteryText = String(format: "%.2f V (%d%%)", volts, percent)
+        } else if let volts = batteryVolts {
+            batteryText = String(format: "%.2f V", volts)
+        } else if let percent = batteryPercent {
+            batteryText = "\(percent)%"
+        } else {
+            batteryText = "—"
+        }
+
+        var pumpNow: [Line] = []
+        pumpNow.append(Line(name: "Serial number", value: state.serialNumber))
+        if let version = pump.version {
+            pumpNow.append(Line(name: "Firmware", value: version.firmwareText))
+            pumpNow.append(Line(name: "Protocol", value: version.protocolText + (version.supported ? "" : ", not supported")))
+        }
+        pumpNow.append(Line(name: "Link", value: "\(pumpManager.link.state)"))
+        pumpNow.append(Line(name: "Last answer", value: Self.time(pump.lastConnection)))
+        pumpNow.append(Line(name: "Last heartbeat", value: Self.time(pump.lastHeartbeatAtMs)))
+        pumpLines = pumpNow
+
+        var statusNow: [Line] = []
         if pump.isInitialized {
-            now.append(Line(name: "Reservoir", value: String(format: "%.1f U", pump.reservoirUnits)))
-            now.append(Line(name: "Basal rate", value: String(format: "%.3f U/h", pump.scheduledBasalRate)))
-            if pump.tbrActive { now.append(Line(name: "Temporary basal", value: String(format: "%.3f U/h", pump.tbrRate))) }
-            if pump.suspended { now.append(Line(name: "Delivery", value: "stopped")) }
-            if pump.locked { now.append(Line(name: "Keypad", value: "locked")) }
+            statusNow.append(Line(name: "Reservoir", value: String(format: "%.1f U", pump.reservoirUnits)))
+            statusNow.append(Line(name: "Basal rate", value: String(format: "%.3f U/h", pump.scheduledBasalRate)))
+            if pump.tbrActive {
+                statusNow.append(Line(name: "Temporary basal", value: String(format: "%.3f U/h", pump.tbrRate)))
+            }
+            statusNow.append(Line(name: "Delivery", value: pump.suspended ? "stopped" : "running"))
+            if pump.locked { statusNow.append(Line(name: "Pump lock", value: "locked")) }
             if !pump.activeAlarmCodes.isEmpty {
-                now.append(Line(name: "Alarms", value: pump.activeAlarmCodes.map { String($0) }.joined(separator: ", ")))
+                statusNow.append(Line(name: "Alarms", value: pump.activeAlarmCodes.map { String($0) }.joined(separator: ", ")))
             }
         }
-        if let battery = pump.batteryPercent { now.append(Line(name: "Battery", value: "\(battery) %")) }
-        if let version = pump.version {
-            now.append(Line(name: "Firmware", value: version.firmwareText))
-            now.append(Line(name: "Protocol", value: version.protocolText + (version.supported ? "" : ", not supported")))
-        }
+        if batteryText != "—" { statusNow.append(Line(name: "Battery", value: batteryText)) }
         if let point = pump.reconcilePoint {
-            now.append(Line(name: "Reconciled at", value: Self.time(point.atMs)))
-            if let bolus = point.dayBolusUnits { now.append(Line(name: "Boluses today, pump", value: String(format: "%.3f U", bolus))) }
-            if let basal = point.dayBasalUnits { now.append(Line(name: "Basal today, pump", value: String(format: "%.3f U", basal))) }
+            statusNow.append(Line(name: "Reconciled at", value: Self.time(point.atMs)))
+            if let bolus = point.dayBolusUnits {
+                statusNow.append(Line(name: "Boluses today, pump", value: String(format: "%.3f U", bolus)))
+            }
+            if let basal = point.dayBasalUnits {
+                statusNow.append(Line(name: "Basal today, pump", value: String(format: "%.3f U", basal)))
+            }
         }
-        if state.accountOpen { now.append(Line(name: "Bolus account", value: "not settled")) }
-        lines = now
+        if state.accountOpen { statusNow.append(Line(name: "Bolus account", value: "not settled")) }
+        statusLines = statusNow
     }
 
     func setHeartbeatPeriod(_ minutes: Int) {
         heartbeatPeriod = minutes
         pumpManager.settings.update { $0.heartbeatPeriod = minutes }
+    }
+
+    func changeSettings(_ change: @escaping (inout ApexSettings) -> Void) {
+        guard canChangeSettings else { return }
+        settingsBusy = true
+        settingsError = nil
+        pumpManager.driver.changeSettings(change) { [weak self] failure in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.settingsBusy = false
+                if let failure { self.settingsError = failure.text }
+                self.read()
+            }
+        }
     }
 
     func suspend() { perform(.suspend) }
@@ -112,6 +205,7 @@ final class ApexPumpScreenModel: ObservableObject {
                 guard let self else { return }
                 self.busy = false
                 self.message = outcome.failure ?? (outcome.enacted ? "The pump is set up for the app." : "The pump was set up already.")
+                self.read()
             }
         }
     }
@@ -120,6 +214,12 @@ final class ApexPumpScreenModel: ObservableObject {
         if ms <= 0 { return "never" }
         return DateFormatter.localizedString(from: ApexHostRows.date(ms), dateStyle: .none, timeStyle: .medium)
     }
+}
+
+/// The pump's auto power off choice: off, or a number of hours.
+private enum AutoPowerOffChoice: Hashable {
+    case off
+    case hours(Int)
 }
 
 struct ApexPumpScreen: View {
@@ -134,125 +234,21 @@ struct ApexPumpScreen: View {
 
     var body: some View {
         Form {
+            Section { headerCard }
+            manageSection
+            notificationsSection
+            displaySection
+            languageSection
             Section(header: Text("Pump")) {
-                ForEach(model.lines) { line in
-                    HStack {
-                        Text(line.name)
-                        Spacer()
-                        Text(line.value).foregroundColor(.secondary)
-                    }
-                }
+                NavigationLink("Pump details") { ApexPumpDetailsView(model: model) }
+            }
+            Section(header: Text("Driver")) {
+                NavigationLink("Driver settings") { ApexPumpDriverView(model: model) }
             }
             Section(
-                header: Text(String(
-                    localized: "Delivery",
-                    comment: "Apex pump screen section for suspend and resume"
-                )),
-                footer: Text(String(
-                    localized: "Suspending stops all insulin until you resume it. The app does not restart delivery on its own.",
-                    comment: "Apex pump screen footer explaining indefinite suspend"
-                ))
+                header: Text("Danger zone"),
+                footer: Text("This driver is for bench tests only. It is not tested for use on a person.")
             ) {
-                if model.isSuspended {
-                    Button(String(
-                        localized: "Resume Delivery",
-                        comment: "Apex button that starts insulin delivery again"
-                    )) {
-                        askResume = true
-                    }
-                    .disabled(model.actionBusy || model.busy)
-                    .alert(
-                        Text(String(
-                            localized: "Resume insulin delivery?",
-                            comment: "Apex confirmation title before resuming delivery"
-                        )),
-                        isPresented: $askResume
-                    ) {
-                        Button(String(
-                            localized: "Resume Delivery",
-                            comment: "Apex confirmation button that starts insulin delivery"
-                        )) {
-                            model.resume()
-                        }
-                        Button(String(
-                            localized: "Cancel",
-                            comment: "Apex confirmation alert cancel button"
-                        ), role: .cancel) {}
-                    } message: {
-                        Text(String(
-                            localized: "The pump will resume the scheduled basal rate. The loop may then set a temporary basal.",
-                            comment: "Apex confirmation message before resuming delivery"
-                        ))
-                    }
-                } else {
-                    Button(String(
-                        localized: "Suspend Delivery",
-                        comment: "Apex button that stops all insulin delivery"
-                    ), role: .destructive) {
-                        askSuspend = true
-                    }
-                    .disabled(model.actionBusy || model.busy)
-                    .alert(
-                        Text(String(
-                            localized: "Suspend insulin delivery?",
-                            comment: "Apex confirmation title before stopping delivery"
-                        )),
-                        isPresented: $askSuspend
-                    ) {
-                        Button(String(
-                            localized: "Suspend Delivery",
-                            comment: "Apex confirmation button that stops all insulin delivery"
-                        ), role: .destructive) {
-                            model.suspend()
-                        }
-                        Button(String(
-                            localized: "Cancel",
-                            comment: "Apex confirmation alert cancel button"
-                        ), role: .cancel) {}
-                    } message: {
-                        Text(String(
-                            localized: "The pump will stop all insulin delivery until you resume it. The app will not restart it on its own.",
-                            comment: "Apex confirmation message before stopping delivery"
-                        ))
-                    }
-                }
-                if model.actionBusy {
-                    ProgressView()
-                }
-            }
-            .alert(
-                Text(String(
-                    localized: "Delivery not changed",
-                    comment: "Apex alert title after a suspend or resume failure"
-                )),
-                isPresented: Binding(
-                    get: { model.actionError != nil },
-                    set: { if !$0 { model.actionError = nil } }
-                )
-            ) {
-                Button(String(
-                    localized: "OK",
-                    comment: "Apex delivery error alert dismiss button"
-                ), role: .cancel) {}
-            } message: {
-                Text(model.actionError ?? "")
-            }
-            Section(
-                header: Text("Driver"),
-                footer: Text("The pump tells the driver it is there once a period. A short period keeps the app's data fresh and uses more of the pump's battery.")
-            ) {
-                Picker("Heartbeat period", selection: Binding(get: { model.heartbeatPeriod }, set: { model.setHeartbeatPeriod($0) })) {
-                    ForEach(ApexConst.heartbeatPeriods, id: \.self) { minutes in
-                        Text("\(minutes) min").tag(minutes)
-                    }
-                }
-                NavigationLink("Driver log") { ApexLogView(model: model) }
-            }
-            Section(footer: Text(model.message)) {
-                Button("Set the pump up for the app") { model.setupForApp() }
-                    .disabled(model.busy || model.actionBusy)
-            }
-            Section(footer: Text("This driver is for bench tests only. It is not tested for use on a person.")) {
                 Button("Remove pump", role: .destructive) { askRemove = true }
             }
         }
@@ -267,6 +263,360 @@ struct ApexPumpScreen: View {
         }
         .onAppear { model.open() }
         .onDisappear { model.close() }
+    }
+
+    private var headerCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let image = UIImage(named: "apex-pump", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil) {
+                HStack {
+                    Spacer()
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 120)
+                        .accessibilityHidden(true)
+                    Spacer()
+                }
+            }
+            HStack(alignment: .top, spacing: 16) {
+                statusBlock("Delivery", model.deliveryText)
+                Spacer(minLength: 8)
+                statusBlock("Reservoir", model.reservoirText)
+            }
+            statusBlock("Battery", model.batteryText)
+            if let reason = model.settingsDisabledReason {
+                Text(reason).font(.footnote).foregroundColor(.secondary)
+            }
+            if model.settingsBusy {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Writing settings…").font(.footnote).foregroundColor(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func statusBlock(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundColor(.secondary)
+            Text(value).font(.headline).monospacedDigit()
+        }
+    }
+
+    private var manageSection: some View {
+        Section(
+            header: Text("Manage"),
+            footer: Text(String(
+                localized: "Suspending stops all insulin until you resume it. The app does not restart delivery on its own.",
+                comment: "Apex pump screen footer explaining indefinite suspend"
+            ))
+        ) {
+            if model.isSuspended {
+                Button(String(
+                    localized: "Resume Delivery",
+                    comment: "Apex button that starts insulin delivery again"
+                )) {
+                    askResume = true
+                }
+                .disabled(model.actionBusy || model.busy || model.settingsBusy)
+                .alert(
+                    Text(String(
+                        localized: "Resume insulin delivery?",
+                        comment: "Apex confirmation title before resuming delivery"
+                    )),
+                    isPresented: $askResume
+                ) {
+                    Button(String(
+                        localized: "Resume Delivery",
+                        comment: "Apex confirmation button that starts insulin delivery"
+                    )) {
+                        model.resume()
+                    }
+                    Button(String(
+                        localized: "Cancel",
+                        comment: "Apex confirmation alert cancel button"
+                    ), role: .cancel) {}
+                } message: {
+                    Text(String(
+                        localized: "The pump will resume the scheduled basal rate. The loop may then set a temporary basal.",
+                        comment: "Apex confirmation message before resuming delivery"
+                    ))
+                }
+            } else {
+                Button(String(
+                    localized: "Suspend Delivery",
+                    comment: "Apex button that stops all insulin delivery"
+                ), role: .destructive) {
+                    askSuspend = true
+                }
+                .disabled(model.actionBusy || model.busy || model.settingsBusy)
+                .alert(
+                    Text(String(
+                        localized: "Suspend insulin delivery?",
+                        comment: "Apex confirmation title before stopping delivery"
+                    )),
+                    isPresented: $askSuspend
+                ) {
+                    Button(String(
+                        localized: "Suspend Delivery",
+                        comment: "Apex confirmation button that stops all insulin delivery"
+                    ), role: .destructive) {
+                        model.suspend()
+                    }
+                    Button(String(
+                        localized: "Cancel",
+                        comment: "Apex confirmation alert cancel button"
+                    ), role: .cancel) {}
+                } message: {
+                    Text(String(
+                        localized: "The pump will stop all insulin delivery until you resume it. The app will not restart it on its own.",
+                        comment: "Apex confirmation message before stopping delivery"
+                    ))
+                }
+            }
+            if model.actionBusy {
+                ProgressView()
+            }
+        }
+        .alert(
+            Text(String(
+                localized: "Delivery not changed",
+                comment: "Apex alert title after a suspend or resume failure"
+            )),
+            isPresented: Binding(
+                get: { model.actionError != nil },
+                set: { if !$0 { model.actionError = nil } }
+            )
+        ) {
+            Button(String(
+                localized: "OK",
+                comment: "Apex delivery error alert dismiss button"
+            ), role: .cancel) {}
+        } message: {
+            Text(model.actionError ?? "")
+        }
+    }
+
+    private var notificationsSection: some View {
+        Section(
+            header: Text("Notifications"),
+            footer: Text("The pump has no separate volume. Duration is how long its alarm signal lasts.")
+        ) {
+            if model.settings == nil {
+                Text("Waiting for the pump's settings.").foregroundColor(.secondary)
+            } else {
+                Group {
+                    Picker("Signal", selection: signalBinding) {
+                        Text("Sound").tag(ApexSettings.alarmTypeSound)
+                        Text("Vibration").tag(ApexSettings.alarmTypeVibration)
+                        Text("Sound + Vibration").tag(ApexSettings.alarmTypeBoth)
+                    }
+                    Picker("Duration", selection: durationBinding) {
+                        Text("Long").tag(ApexSettings.alarmDurationLong)
+                        Text("Normal").tag(ApexSettings.alarmDurationNormal)
+                        Text("Short").tag(ApexSettings.alarmDurationShort)
+                    }
+                }
+                .disabled(!model.canChangeSettings)
+            }
+        }
+        .alert(
+            "Settings not confirmed",
+            isPresented: Binding(
+                get: { model.settingsError != nil },
+                set: { if !$0 { model.settingsError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.settingsError ?? "")
+        }
+    }
+
+    private var displaySection: some View {
+        Section(
+            header: Text("Display"),
+            footer: Text("Screen off turns off the display. Auto power off turns off the pump after inactivity.")
+        ) {
+            if model.settings == nil {
+                Text("Waiting for the pump's settings.").foregroundColor(.secondary)
+            } else {
+                Group {
+                    Picker("Brightness", selection: brightnessBinding) {
+                        Text("10%").tag(0)
+                        Text("30%").tag(1)
+                        Text("50%").tag(2)
+                        Text("60%").tag(3)
+                        Text("80%").tag(4)
+                        Text("100%").tag(5)
+                    }
+                    Picker("Screen off", selection: screenOffBinding) {
+                        Text("15 s").tag(150)
+                        Text("60 s").tag(600)
+                    }
+                    Picker("Auto power off", selection: autoPowerOffBinding) {
+                        Text("Off").tag(AutoPowerOffChoice.off)
+                        ForEach(1...8, id: \.self) { Text("\($0) h").tag(AutoPowerOffChoice.hours($0)) }
+                    }
+                }
+                .disabled(!model.canChangeSettings)
+            }
+        }
+    }
+
+    private var languageSection: some View {
+        Section(
+            header: Text("Language & Lock"),
+            footer: Text("This is the pump's keypad lock. The pump lock is separate and can only be released on the pump.")
+        ) {
+            if model.settings == nil {
+                Text("Waiting for the pump's settings.").foregroundColor(.secondary)
+            } else {
+                Group {
+                    Picker("Language", selection: languageBinding) {
+                        Text("English").tag(true)
+                        Text("Русский").tag(false)
+                    }
+                    Toggle("Keypad lock", isOn: keypadLockBinding)
+                }
+                .disabled(!model.canChangeSettings)
+            }
+        }
+    }
+
+    private var signalBinding: Binding<Int> {
+        Binding(
+            get: { model.settings?.alarmSignalType ?? ApexSettings.alarmTypeVibration },
+            set: { value in model.changeSettings { $0.alarmSignalType = value } }
+        )
+    }
+
+    private var durationBinding: Binding<Int> {
+        Binding(
+            get: { model.alarmDuration },
+            set: { value in model.changeSettings { $0.alarmDuration = value } }
+        )
+    }
+
+    private var brightnessBinding: Binding<Int> {
+        Binding(
+            get: { model.settings?.brightnessLevel ?? 0 },
+            set: { value in model.changeSettings { $0.brightnessLevel = value } }
+        )
+    }
+
+    private var screenOffBinding: Binding<Int> {
+        Binding(
+            get: { model.settings?.screenTimeoutRaw ?? 150 },
+            set: { value in model.changeSettings { $0.screenTimeoutRaw = value } }
+        )
+    }
+
+    private var languageBinding: Binding<Bool> {
+        Binding(
+            get: { model.settings?.english ?? true },
+            set: { value in model.changeSettings { $0.english = value } }
+        )
+    }
+
+    private var keypadLockBinding: Binding<Bool> {
+        Binding(
+            get: { model.settings?.keypadLock ?? false },
+            set: { value in model.changeSettings { $0.keypadLock = value } }
+        )
+    }
+
+    private var autoPowerOffBinding: Binding<AutoPowerOffChoice> {
+        Binding(
+            get: {
+                guard let settings = model.settings, settings.autoOff else { return .off }
+                return .hours(settings.autoOffHours)
+            },
+            set: { choice in
+                switch choice {
+                case .off:
+                    model.changeSettings { $0.autoOff = false }
+                case .hours(let hours):
+                    model.changeSettings {
+                        $0.autoOff = true
+                        $0.autoOffHours = hours
+                    }
+                }
+            }
+        )
+    }
+}
+
+struct ApexPumpDetailsView: View {
+
+    @ObservedObject var model: ApexPumpScreenModel
+
+    var body: some View {
+        Form {
+            Section(header: Text("Pump")) {
+                ForEach(model.pumpLines) { ApexLineRow(line: $0) }
+            }
+            Section(header: Text("Status")) {
+                ForEach(model.statusLines) { ApexLineRow(line: $0) }
+            }
+        }
+        .navigationTitle("Pump details")
+        .onAppear { model.open() }
+        .onDisappear { model.close() }
+    }
+}
+
+private struct ApexLineRow: View {
+
+    let line: ApexPumpScreenModel.Line
+
+    var body: some View {
+        HStack {
+            Text(line.name)
+            Spacer()
+            Text(line.value)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+struct ApexPumpDriverView: View {
+
+    @ObservedObject var model: ApexPumpScreenModel
+    @State private var askSetup = false
+
+    private let setupWarning = "This writes extended boluses off, brightness 10%, vibration alarms, and screen off after 15 s. It can overwrite your Display and Notifications choices."
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text("Heartbeat"),
+                footer: Text("The pump tells the driver it is there once a period. A short period keeps the app's data fresh and uses more of the pump's battery.")
+            ) {
+                Picker("Heartbeat period", selection: Binding(get: { model.heartbeatPeriod }, set: { model.setHeartbeatPeriod($0) })) {
+                    ForEach(ApexConst.heartbeatPeriods, id: \.self) { minutes in
+                        Text("\(minutes) min").tag(minutes)
+                    }
+                }
+            }
+            Section {
+                NavigationLink("Driver log") { ApexLogView(model: model) }
+            }
+            Section(footer: Text(setupWarning + (model.message.isEmpty ? "" : "\n\n" + model.message))) {
+                Button("Set up the pump for the app") { askSetup = true }
+                    .disabled(!model.canChangeSettings)
+                if model.busy { ProgressView() }
+            }
+        }
+        .navigationTitle("Driver")
+        .alert("Set up the pump for the app?", isPresented: $askSetup) {
+            Button("Set up") { model.setupForApp() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(setupWarning)
+        }
     }
 }
 
@@ -293,3 +643,81 @@ struct ApexLogView: View {
         .onAppear { text = model.logText }
     }
 }
+
+#if DEBUG
+private enum ApexPumpPreview {
+
+    static func model(suspended: Bool = false) -> ApexPumpScreenModel {
+        var state = ApexManagerState()
+        state.serialNumber = "12345678"
+        state.heartbeatPeriod = 5
+        let manager = ApexPumpManager(state: state)
+
+        let settings = ApexSettings(
+            lowBolusSpeed: false,
+            keypadLock: true,
+            autoOff: true,
+            basalPatterns: false,
+            dailyLimitEnabled: true,
+            english: true,
+            alarmSignalType: ApexSettings.alarmTypeVibration,
+            brightnessLevel: 2,
+            autoOffHours: 4,
+            lowInsulinUnits: 35,
+            lowInsulinHalfHours: 10,
+            extendedBolusAllowed: false,
+            bgReminder: true,
+            alarmDuration: ApexSettings.alarmDurationNormal,
+            screenTimeoutRaw: 150,
+            dailyLimitUnits: 250,
+            maxBasalRaw: 100,
+            maxBolusRaw: 240
+        )
+        let status = ApexStatusV1(
+            activeProfileIndex: 0,
+            clockSeconds: 0,
+            reservoirUnits: 161.9,
+            deliveredTodayUnits: 0,
+            lastStop: nil,
+            tbrElapsedMinutes: 0,
+            scheduledBasalRate: 0.65,
+            suspended: suspended,
+            locked: false,
+            tbrActive: false,
+            tbrRate: 0,
+            tbrMode: 0,
+            activeAlarmCodes: [],
+            tbrDurationMinutes: 0,
+            batteryBars: 2
+        )
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        manager.driver.pumpState.applyStatus(status, raw: [], readAtMs: now, settings: settings)
+        manager.driver.pumpState.applyStatusV2(ApexStatusV2(activeInsulinUnits: 0, batteryVolts: 1.38))
+        return ApexPumpScreenModel(manager)
+    }
+}
+
+#Preview("Apex pump") {
+    NavigationStack {
+        ApexPumpScreen(model: ApexPumpPreview.model(), done: {}, remove: {})
+    }
+}
+
+#Preview("Apex pump suspended") {
+    NavigationStack {
+        ApexPumpScreen(model: ApexPumpPreview.model(suspended: true), done: {}, remove: {})
+    }
+}
+
+#Preview("Apex pump details") {
+    NavigationStack {
+        ApexPumpDetailsView(model: ApexPumpPreview.model())
+    }
+}
+
+#Preview("Apex driver") {
+    NavigationStack {
+        ApexPumpDriverView(model: ApexPumpPreview.model())
+    }
+}
+#endif
