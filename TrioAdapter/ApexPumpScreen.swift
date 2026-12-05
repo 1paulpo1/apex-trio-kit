@@ -262,6 +262,7 @@ struct ApexPumpScreen: View {
             }
         }
         .navigationTitle("Apex TruCare III")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button("Done") { done() }
@@ -348,11 +349,19 @@ struct ApexPumpScreen: View {
             ))
         ) {
             if model.isSuspended {
-                Button(String(
-                    localized: "Resume Delivery",
-                    comment: "Apex button that starts insulin delivery again"
-                )) {
+                Button {
                     askResume = true
+                } label: {
+                    if model.actionBusy {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        Text(String(
+                            localized: "Resume Delivery",
+                            comment: "Apex button that starts insulin delivery again"
+                        ))
+                        .frame(maxWidth: .infinity)
+                    }
                 }
                 .disabled(model.actionBusy || model.busy || model.settingsBusy)
                 .alert(
@@ -379,11 +388,20 @@ struct ApexPumpScreen: View {
                     ))
                 }
             } else {
-                Button(String(
-                    localized: "Suspend Delivery",
-                    comment: "Apex button that stops all insulin delivery"
-                ), role: .destructive) {
+                // SUSPEND
+                Button(role: .destructive) {
                     askSuspend = true
+                } label: {
+                    if model.actionBusy {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        Text(String(
+                            localized: "Suspend Delivery",
+                            comment: "Apex button that stops all insulin delivery"
+                        ))
+                        .frame(maxWidth: .infinity)
+                    }
                 }
                 .disabled(model.actionBusy || model.busy || model.settingsBusy)
                 .alert(
@@ -409,9 +427,6 @@ struct ApexPumpScreen: View {
                         comment: "Apex confirmation message before stopping delivery"
                     ))
                 }
-            }
-            if model.actionBusy {
-                ProgressView()
             }
         }
         .alert(
