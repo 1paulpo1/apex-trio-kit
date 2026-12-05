@@ -35,9 +35,15 @@ extension ApexPumpManager: PumpManagerUI {
 
     static func createHUDView(rawValue: [String: Any]) -> BaseHUDView? { nil }
 
-    static var onboardingImage: UIImage? { nil }
+    static var onboardingImage: UIImage? { pumpImage }
 
-    var smallImage: UIImage? { nil }
+    var smallImage: UIImage? { Self.pumpImage }
+
+    /// The product photo lives in `TrioAdapter/Assets.xcassets`, which the Trio app target compiles into
+    /// its bundle. `Bundle(for:)` keeps this working if the adapter is ever moved into a framework.
+    private static var pumpImage: UIImage? {
+        UIImage(named: "apex-pump", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil)
+    }
 
     var pumpStatusHighlight: PumpStatusHighlight? {
         let pump = driver.pumpState
