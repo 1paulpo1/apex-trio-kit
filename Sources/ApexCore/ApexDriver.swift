@@ -262,6 +262,34 @@ public final class ApexDriver {
         queue.async { [self] in completion(pumpSetup.setupForApp()) }
     }
 
+    /// Change the pump's settings, in its turn: a fresh status read, the change applied to the whole
+    /// block, and the pump's read-back as the confirmation. A change that changes nothing completes
+    /// with nil and sends no command.
+    public func changeSettings(
+        _ change: @escaping (inout ApexSettings) -> Void,
+        completion: @escaping (ApexFailure?) -> Void
+    ) {
+        queue.async { [self] in
+            guard manager.linked else {
+                completion(ApexFailure(ApexMessage.notConnected.text))
+                return
+            }
+            if pumpState.takesNoCommands {
+                completion(ApexFailure(ApexMessage.pumpNotTakingCommands.text))
+                return
+            }
+            guard let current = manager.readStatus()?.settings else {
+                completion(ApexFailure(ApexMessage.notConnected.text))
+                return
+            }
+            guard let wanted = current.changing(change) else {
+                completion(nil)
+                return
+            }
+            completion(manager.writeSettings(wanted))
+        }
+    }
+
     /// Give the pump a new random Bluetooth password, in its turn: the link the pump drops afterwards takes nothing else with it.
     public func changeBtPassword(completion: @escaping (ApexPumpSetup.Outcome, [String]) -> Void) {
         queue.async { [self] in
