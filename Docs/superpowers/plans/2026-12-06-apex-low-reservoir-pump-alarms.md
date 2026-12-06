@@ -25,7 +25,7 @@
 - Do not change dosing, protocol frames, `ApexCore` payload fields, or the Xcode project.
 - Do not induce a real pump alarm for testing. The manager and alert tests use synthetic statuses only.
 - Do not touch unrelated dirty Trio files or the untracked nested `ApexKit/` backup in the ApexKit worktree.
-- `docs/` is ignored by the ApexKit repository's local exclude file. Force-add only the design and plan documents when committing docs.
+- `Docs/` is ignored by the ApexKit repository's local exclude file. Force-add only the design and plan documents when committing docs.
 - Use `iPhone 16 Pro` with `OS=18.6` for simulator commands; `OS=latest` does not have that device.
 
 ## Review Focus
