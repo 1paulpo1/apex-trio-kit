@@ -243,7 +243,7 @@ import Testing
 ```bash
 xcodebuild \
   -workspace /Users/paul/Trio/Trio.xcworkspace \
-  -scheme Trio \
+  -scheme "Trio Tests" \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.6' \
   test \
   -only-testing:TrioTests/ApexPumpAlarmTests
@@ -309,7 +309,7 @@ func dismissPumpAlarm(code: Int) {
 ```bash
 xcodebuild \
   -workspace /Users/paul/Trio/Trio.xcworkspace \
-  -scheme Trio \
+  -scheme "Trio Tests" \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.6' \
   test \
   -only-testing:TrioTests/ApexPumpAlarmTests
@@ -425,7 +425,7 @@ Append a second suite to `/Users/paul/Trio/TrioTests/ApexPumpAlarmTests.swift`:
 ```bash
 xcodebuild \
   -workspace /Users/paul/Trio/Trio.xcworkspace \
-  -scheme Trio \
+  -scheme "Trio Tests" \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.6' \
   test \
   -only-testing:TrioTests/ApexPumpAlarmTests
@@ -532,7 +532,7 @@ func forgetPump() {
 ```bash
 xcodebuild \
   -workspace /Users/paul/Trio/Trio.xcworkspace \
-  -scheme Trio \
+  -scheme "Trio Tests" \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.6' \
   test \
   -only-testing:TrioTests/ApexPumpAlarmTests
@@ -607,7 +607,7 @@ Expected: both builds succeed.
 ```bash
 xcodebuild \
   -workspace /Users/paul/Trio/Trio.xcworkspace \
-  -scheme Trio \
+  -scheme "Trio Tests" \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.6' \
   test \
   -only-testing:TrioTests/ApexPumpAlarmTests \
