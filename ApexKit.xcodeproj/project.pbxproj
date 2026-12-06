@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		087F671201225BBEEA625E66 /* ApexKitPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B42C675866D4E1E31BA0E60 /* ApexKitPlugin.swift */; };
 		29E75C9A89F3C0DAEF1226C4 /* Resources in Resources */ = {isa = PBXBuildFile; fileRef = 41A7CFADBDC60A584DCF7BF0 /* Resources */; };
 		31DEBC0AACE4B8E4C2ACC29F /* ApexCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E0D30C5C26700CE4F43 /* ApexCore.framework */; };
 		3F9706B692F262DADB67253D /* ApexCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E0D30C5C26700CE4F43 /* ApexCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -186,8 +187,10 @@
 /* Begin PBXFileReference section */
 		41A7CFADBDC60A584DCF7BF0 /* Resources */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; path = Resources; sourceTree = "<group>"; };
 		67B43BB252494D065328D23C /* LoopKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; lastKnownFileType = wrapper.framework; path = LoopKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		7B42C675866D4E1E31BA0E60 /* ApexKitPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexKitPlugin.swift; sourceTree = "<group>"; };
 		834ECF3318454FD2C56C4D67 /* CoreBluetooth.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreBluetooth.framework; path = System/Library/Frameworks/CoreBluetooth.framework; sourceTree = SDKROOT; };
 		AFABCB073757CF7932784EB9 /* ApexPumpManager+Compatibility.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ApexPumpManager+Compatibility.swift"; sourceTree = "<group>"; };
+		B02491220EB174716140CC11 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		DA649DEE30C5C22100CE4F43 /* ApexKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = ApexKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA649E0D30C5C26700CE4F43 /* ApexCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = ApexCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA649E2930C5C27A00CE4F43 /* ApexBluetooth.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = ApexBluetooth.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -343,6 +346,8 @@
 		312BCAF0C90DA1BBCF75262C /* ApexKitPlugin */ = {
 			isa = PBXGroup;
 			children = (
+				7B42C675866D4E1E31BA0E60 /* ApexKitPlugin.swift */,
+				B02491220EB174716140CC11 /* Info.plist */,
 			);
 			name = ApexKitPlugin;
 			path = ApexKitPlugin;
@@ -995,6 +1000,7 @@
 		DA649E4130C5C28A00CE4F43 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
+				087F671201225BBEEA625E66 /* ApexKitPlugin.swift in Sources */,
 			);
 		};
 		DA649E5C30C5C2FF00CE4F43 /* Sources */ = {
