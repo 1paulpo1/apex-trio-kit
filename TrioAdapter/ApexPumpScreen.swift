@@ -248,17 +248,21 @@ struct ApexPumpScreen: View {
             notificationsSection
             displaySection
             languageSection
-            Section(header: Text("Pump")) {
+            Section(header: Text("More")) {
                 NavigationLink("Pump details") { ApexPumpDetailsView(model: model) }
-            }
-            Section(header: Text("Driver")) {
                 NavigationLink("Driver settings") { ApexPumpDriverView(model: model) }
             }
             Section(
-                header: Text("Danger zone"),
-                footer: Text("This driver is for bench tests only. It is not tested for use on a person.")
+                header: Text("Danger zone")
             ) {
-                Button("Remove pump", role: .destructive) { askRemove = true }
+                Button(role: .destructive) { askRemove = true }
+                label: {
+                    Text(String(
+                        localized: "Remove pump",
+                        comment: "Button to remove Apex Pump"
+                    ))
+                    .frame(maxWidth: .infinity)
+                }
             }
         }
         .navigationTitle("Apex TruCare III")
@@ -448,10 +452,11 @@ struct ApexPumpScreen: View {
         }
     }
 
+    @State private var isLowReservoirPickerExpanded = false
     private var notificationsSection: some View {
         Section(
             header: Text("Notifications"),
-            footer: Text("The pump warns on its own when the reservoir falls below this level. Trio only writes the setting and does not create an app alert for it. The pump has no separate volume; Duration is how long its alarm signal lasts.")
+            footer: Text("The pump warns on its own when the reservoir falls below this level. Trio only writes the setting and does not create an app alert for it.")
         ) {
             if model.settings == nil {
                 Text("Waiting for the pump's settings.").foregroundColor(.secondary)
@@ -467,12 +472,37 @@ struct ApexPumpScreen: View {
                         Text("Normal").tag(ApexSettings.alarmDurationNormal)
                         Text("Short").tag(ApexSettings.alarmDurationShort)
                     }
-                    Picker("Low reservoir", selection: lowReservoirUnitsBinding) {
-                        ForEach(ApexSettings.lowInsulinUnitsRange, id: \.self) { units in
-                            Text("\(units) U").tag(units)
+                    Button {
+                        withAnimation {
+                            isLowReservoirPickerExpanded.toggle()
                         }
+                    } label: {
+                        HStack {
+                            Text("Low reservoir")
+                                .foregroundStyle(.primary)
+                            Spacer()
+
+                            Text("\(model.settings?.lowInsulinUnits ?? ApexSettings.lowInsulinUnitsRange.lowerBound) U")
+                                .foregroundStyle(.secondary)
+
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.footnote)
+                                .fontWeight(.medium)
+                                .foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
                     }
-                    .pickerStyle(.wheel)
+                    .buttonStyle(.plain)
+
+                    if isLowReservoirPickerExpanded {
+                        Picker("Low reservoir", selection: lowReservoirUnitsBinding) {
+                            ForEach(ApexSettings.lowInsulinUnitsRange, id: \.self) { units in
+                                Text("\(units) U").tag(units)
+                            }
+                        }
+                        .pickerStyle(.wheel)
+                        .labelsHidden()
+                    }
                 }
                 .disabled(!model.canChangeSettings)
             }
@@ -493,7 +523,7 @@ struct ApexPumpScreen: View {
     private var displaySection: some View {
         Section(
             header: Text("Display"),
-            footer: Text("Screen off turns off the display. Auto power off turns off the pump after inactivity.")
+            footer: Text("Screen off turns off the display. Auto power off pushes the pump into deep sleep after inactivity.")
         ) {
             if model.settings == nil {
                 Text("Waiting for the pump's settings.").foregroundColor(.secondary)
@@ -523,8 +553,8 @@ struct ApexPumpScreen: View {
 
     private var languageSection: some View {
         Section(
-            header: Text("Language & Lock"),
-            footer: Text("This is the pump's keypad lock. The pump lock is separate and can only be released on the pump.")
+            header: Text("Other"),
+            footer: Text("Full pump lock is not provided here for safety reasons.")
         ) {
             if model.settings == nil {
                 Text("Waiting for the pump's settings.").foregroundColor(.secondary)
@@ -620,9 +650,6 @@ struct ApexPumpDetailsView: View {
             Section(header: Text("Pump")) {
                 ForEach(model.pumpLines) { ApexLineRow(line: $0) }
             }
-            Section(header: Text("Status")) {
-                ForEach(model.statusLines) { ApexLineRow(line: $0) }
-            }
         }
         .navigationTitle("Pump details")
         .onAppear { model.open() }
@@ -668,7 +695,10 @@ struct ApexPumpDriverView: View {
                 NavigationLink("Driver log") { ApexLogView(model: model) }
             }
             Section(footer: Text(setupWarning + (model.message.isEmpty ? "" : "\n\n" + model.message))) {
-                Button("Set up the pump for the app") { askSetup = true }
+                Button { askSetup = true } label: {
+                    Text("Set up the pump for the app")
+                        .frame(maxWidth: .infinity)
+                }
                     .disabled(!model.canChangeSettings)
                 if model.busy { ProgressView() }
             }
