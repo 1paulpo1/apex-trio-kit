@@ -24,6 +24,17 @@ final class ApexSettingsTests: XCTestCase {
         XCTAssertEqual(try decoded().lowInsulinHalfHours, 10)
     }
 
+    func testTheLowInsulinUnitsRangeIsThePumpMenuRange() {
+        XCTAssertEqual(ApexSettings.lowInsulinUnitsRange, 5...50)
+    }
+
+    func testChangingLowInsulinUnitsLeavesTheTimeAlone() throws {
+        let current = try decoded()
+        let wanted = try XCTUnwrap(current.changing { $0.lowInsulinUnits = 12 })
+        XCTAssertEqual(wanted.lowInsulinUnits, 12)
+        XCTAssertEqual(wanted.lowInsulinHalfHours, current.lowInsulinHalfHours)
+    }
+
     func testTheDailyDoseLimitMatchesTheClient() throws {
         XCTAssertTrue(try decoded().dailyLimitEnabled)
         XCTAssertEqual(try decoded().dailyLimitUnits, 250)
@@ -95,6 +106,7 @@ final class ApexSettingsTests: XCTestCase {
             ("brightness", { $0.brightnessLevel = 5 }),
             ("auto off", { $0.autoOff = false }),
             ("auto off hours", { $0.autoOffHours = 8 }),
+            ("low reservoir units", { $0.lowInsulinUnits = 12 }),
             ("screen off", { $0.screenTimeoutRaw = 150 }),
             ("language", { $0.english = false }),
             ("keypad lock", { $0.keypadLock = false })

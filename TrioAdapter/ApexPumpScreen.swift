@@ -451,7 +451,7 @@ struct ApexPumpScreen: View {
     private var notificationsSection: some View {
         Section(
             header: Text("Notifications"),
-            footer: Text("The pump has no separate volume. Duration is how long its alarm signal lasts.")
+            footer: Text("The pump warns on its own when the reservoir falls below this level. Trio only writes the setting and does not create an app alert for it. The pump has no separate volume; Duration is how long its alarm signal lasts.")
         ) {
             if model.settings == nil {
                 Text("Waiting for the pump's settings.").foregroundColor(.secondary)
@@ -467,6 +467,12 @@ struct ApexPumpScreen: View {
                         Text("Normal").tag(ApexSettings.alarmDurationNormal)
                         Text("Short").tag(ApexSettings.alarmDurationShort)
                     }
+                    Picker("Low reservoir", selection: lowReservoirUnitsBinding) {
+                        ForEach(ApexSettings.lowInsulinUnitsRange, id: \.self) { units in
+                            Text("\(units) U").tag(units)
+                        }
+                    }
+                    .pickerStyle(.wheel)
                 }
                 .disabled(!model.canChangeSettings)
             }
@@ -546,6 +552,13 @@ struct ApexPumpScreen: View {
         Binding(
             get: { model.alarmDuration },
             set: { value in model.changeSettings { $0.alarmDuration = value } }
+        )
+    }
+
+    private var lowReservoirUnitsBinding: Binding<Int> {
+        Binding(
+            get: { model.settings?.lowInsulinUnits ?? ApexSettings.lowInsulinUnitsRange.lowerBound },
+            set: { value in model.changeSettings { $0.lowInsulinUnits = value } }
         )
     }
 
