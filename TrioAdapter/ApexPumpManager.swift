@@ -41,6 +41,7 @@ public final class ApexPumpManager: DeviceManager {
     private var basalKind = ""
     private var basalSince = Date()
     private var lastReservoir = -1.0
+    private var activePumpAlarmCodes: Set<Int> = []
     private var lastSuspended: Bool?
     private var waitingEvents: [NewPumpEvent] = []
     private var started = false
@@ -143,6 +144,7 @@ public final class ApexPumpManager: DeviceManager {
         watch = nil
         link.release("pump removed")
         store.forgetPump(settings.state.serialNumber)
+        clearPumpAlarms()
         lock.lock()
         lastSuspended = nil
         lock.unlock()
@@ -176,12 +178,44 @@ public final class ApexPumpManager: DeviceManager {
             rows.settle()
             reportReservoir()
             refreshStatus()
+            syncPumpAlarms()
         case .battery, .version:
             refreshStatus()
         case .reconcilePoint:
             fireHeartbeat()
         case .connection, .picture:
             break
+        }
+    }
+
+    /// Issue alerts for newly active pump alarms and retract the ones that cleared.
+    private func syncPumpAlarms() {
+        guard isOnboarded else {
+            clearPumpAlarms()
+            return
+        }
+        let new = Set(driver.pumpState.activeAlarmCodes)
+        lock.lock()
+        let old = activePumpAlarmCodes
+        activePumpAlarmCodes = new
+        lock.unlock()
+        let delta = ApexPumpAlarmDelta.between(old: old, new: new)
+        for code in delta.retracted {
+            alerts.dismissPumpAlarm(code: code)
+        }
+        for code in delta.issued {
+            alerts.pumpAlarm(code: code)
+        }
+    }
+
+    /// Retract every pump alarm alert the manager is tracking.
+    private func clearPumpAlarms() {
+        lock.lock()
+        let old = activePumpAlarmCodes
+        activePumpAlarmCodes = []
+        lock.unlock()
+        for code in old {
+            alerts.dismissPumpAlarm(code: code)
         }
     }
 

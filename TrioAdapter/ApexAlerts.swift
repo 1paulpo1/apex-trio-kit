@@ -134,6 +134,20 @@ struct ApexPumpAlarm: Equatable {
     }
 }
 
+/// The pump alarm codes that appeared or cleared between two status reports.
+struct ApexPumpAlarmDelta: Equatable {
+
+    let issued: [Int]
+    let retracted: [Int]
+
+    static func between(old: Set<Int>, new: Set<Int>) -> ApexPumpAlarmDelta {
+        ApexPumpAlarmDelta(
+            issued: new.subtracting(old).sorted(),
+            retracted: old.subtracting(new).sorted()
+        )
+    }
+}
+
 /// The progress of our bolus, as the app's bolus screen reads it.
 final class ApexBolusProgress: DoseProgressReporter {
 
