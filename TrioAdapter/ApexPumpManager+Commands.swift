@@ -8,33 +8,33 @@ extension ApexPumpManager: PumpManager {
 
     // What the pump can do
 
-    static var onboardingMaximumBasalScheduleEntryCount: Int { ApexProtocol.basalSlots }
+    public static var onboardingMaximumBasalScheduleEntryCount: Int { ApexProtocol.basalSlots }
 
     /// The pump's step is 0.025 U and 0.025 U/h.
-    static var onboardingSupportedBasalRates: [Double] { (0...1000).map { Double($0) / 40.0 } }
-    static var onboardingSupportedBolusVolumes: [Double] { (1...1200).map { Double($0) / 40.0 } }
-    static var onboardingSupportedMaximumBolusVolumes: [Double] { onboardingSupportedBolusVolumes }
+    public static var onboardingSupportedBasalRates: [Double] { (0...1000).map { Double($0) / 40.0 } }
+    public static var onboardingSupportedBolusVolumes: [Double] { (1...1200).map { Double($0) / 40.0 } }
+    public static var onboardingSupportedMaximumBolusVolumes: [Double] { onboardingSupportedBolusVolumes }
 
-    var supportedBasalRates: [Double] { Self.onboardingSupportedBasalRates }
-    var supportedBolusVolumes: [Double] { Self.onboardingSupportedBolusVolumes }
-    var supportedMaximumBolusVolumes: [Double] { Self.onboardingSupportedBolusVolumes }
-    var maximumBasalScheduleEntryCount: Int { ApexProtocol.basalSlots }
-    var minimumBasalScheduleEntryDuration: TimeInterval { TimeInterval(ApexProtocol.basalSlotSeconds) }
-    var pumpRecordsBasalProfileStartEvents: Bool { false }
-    var pumpReservoirCapacity: Double { 300.0 }
+    public var supportedBasalRates: [Double] { Self.onboardingSupportedBasalRates }
+    public var supportedBolusVolumes: [Double] { Self.onboardingSupportedBolusVolumes }
+    public var supportedMaximumBolusVolumes: [Double] { Self.onboardingSupportedBolusVolumes }
+    public var maximumBasalScheduleEntryCount: Int { ApexProtocol.basalSlots }
+    public var minimumBasalScheduleEntryDuration: TimeInterval { TimeInterval(ApexProtocol.basalSlotSeconds) }
+    public var pumpRecordsBasalProfileStartEvents: Bool { false }
+    public var pumpReservoirCapacity: Double { 300.0 }
 
-    func roundToSupportedBolusVolume(units: Double) -> Double { ApexProtocol.onStep(units) }
+    public func roundToSupportedBolusVolume(units: Double) -> Double { ApexProtocol.onStep(units) }
 
-    func roundToSupportedBasalRate(unitsPerHour: Double) -> Double { ApexProtocol.onStep(unitsPerHour) }
+    public func roundToSupportedBasalRate(unitsPerHour: Double) -> Double { ApexProtocol.onStep(unitsPerHour) }
 
     // The app's delegate and observers
 
-    var delegateQueue: DispatchQueue! {
+    public var delegateQueue: DispatchQueue! {
         get { pumpDelegate.queue }
         set { pumpDelegate.queue = newValue }
     }
 
-    var pumpManagerDelegate: PumpManagerDelegate? {
+    public var pumpManagerDelegate: PumpManagerDelegate? {
         get { pumpDelegate.delegate }
         set {
             pumpDelegate.delegate = newValue
@@ -42,21 +42,21 @@ extension ApexPumpManager: PumpManager {
         }
     }
 
-    func addStatusObserver(_ observer: PumpManagerStatusObserver, queue: DispatchQueue) {
+    public func addStatusObserver(_ observer: PumpManagerStatusObserver, queue: DispatchQueue) {
         statusObservers.insert(observer, queue: queue)
     }
 
-    func removeStatusObserver(_ observer: PumpManagerStatusObserver) {
+    public func removeStatusObserver(_ observer: PumpManagerStatusObserver) {
         statusObservers.removeElement(observer)
     }
 
     /// The pump's heartbeat brings the data: nothing is read here. The link and the heartbeat are looked at.
-    func ensureCurrentPumpData(completion: ((Date?) -> Void)?) {
+    public func ensureCurrentPumpData(completion: ((Date?) -> Void)?) {
         look()
         completion?(lastSync)
     }
 
-    func setMustProvideBLEHeartbeat(_ mustProvideBLEHeartbeat: Bool) {
+    public func setMustProvideBLEHeartbeat(_ mustProvideBLEHeartbeat: Bool) {
         lock.lock()
         self.mustProvideBLEHeartbeat = mustProvideBLEHeartbeat
         lock.unlock()
@@ -64,12 +64,12 @@ extension ApexPumpManager: PumpManager {
 
     // Bolus
 
-    func estimatedDuration(toBolus units: Double) -> TimeInterval {
+    public func estimatedDuration(toBolus units: Double) -> TimeInterval {
         let slow = driver.pumpState.settings?.lowBolusSpeed ?? false
         return Double(BolusTiming.durationMs(units: units, slowSpeed: slow)) / 1000.0
     }
 
-    func createBolusProgressReporter(reportingOn dispatchQueue: DispatchQueue) -> DoseProgressReporter? {
+    public func createBolusProgressReporter(reportingOn dispatchQueue: DispatchQueue) -> DoseProgressReporter? {
         lock.lock()
         defer { lock.unlock() }
         if case .none = bolusPhase { return nil }
@@ -142,7 +142,7 @@ extension ApexPumpManager: PumpManager {
     }
 
     /// Stop our bolus. What the pump delivered is in the row the driver writes when the bolus ends.
-    func cancelBolus(completion: @escaping (PumpManagerResult<DoseEntry?>) -> Void) {
+    public func cancelBolus(completion: @escaping (PumpManagerResult<DoseEntry?>) -> Void) {
         lock.lock()
         if case .running = bolusPhase { bolusPhase = .canceling }
         lock.unlock()
@@ -173,7 +173,7 @@ extension ApexPumpManager: PumpManager {
     }
 
     /// Stop delivery in the driver's turn. The pump's status, not the acknowledgement, is the proof.
-    func suspendDelivery(completion: @escaping (Error?) -> Void) {
+    public func suspendDelivery(completion: @escaping (Error?) -> Void) {
         guard isOnboarded else {
             completion(PumpManagerError.configuration(ApexKitError(String(
                 localized: "No pump is paired.",
@@ -192,7 +192,7 @@ extension ApexPumpManager: PumpManager {
     }
 
     /// Start delivery in the driver's turn. The pump's status, not the acknowledgement, is the proof.
-    func resumeDelivery(completion: @escaping (Error?) -> Void) {
+    public func resumeDelivery(completion: @escaping (Error?) -> Void) {
         guard isOnboarded else {
             completion(PumpManagerError.configuration(ApexKitError(String(
                 localized: "No pump is paired.",
@@ -212,7 +212,7 @@ extension ApexPumpManager: PumpManager {
 
     // Basal schedule and limits
 
-    func syncBasalRateSchedule(
+    public func syncBasalRateSchedule(
         items scheduleItems: [RepeatingScheduleValue<Double>], completion: @escaping (Result<BasalRateSchedule, Error>) -> Void
     ) {
         guard let schedule = BasalRateSchedule(dailyItems: scheduleItems, timeZone: TimeZone.current) else {
@@ -236,7 +236,7 @@ extension ApexPumpManager: PumpManager {
     }
 
     /// The limits are kept; the driver writes them to the pump at its next heartbeat, see `ApexLimits`.
-    func syncDeliveryLimits(limits deliveryLimits: DeliveryLimits, completion: @escaping (Result<DeliveryLimits, Error>) -> Void) {
+    public func syncDeliveryLimits(limits deliveryLimits: DeliveryLimits, completion: @escaping (Result<DeliveryLimits, Error>) -> Void) {
         settings.update { state in
             if let bolus = deliveryLimits.maximumBolus { state.maxBolusUnits = bolus.doubleValue(for: .internationalUnit) }
             if let basal = deliveryLimits.maximumBasalRate { state.maxBasalRate = basal.doubleValue(for: .internationalUnitsPerHour) }

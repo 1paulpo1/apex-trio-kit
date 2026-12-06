@@ -7,11 +7,11 @@ import LoopKit
 /// The Apex TruCare III pump for a LoopKit app. It holds the driver (`ApexDriver`) with its Bluetooth
 /// link and its store, and is the app's side of it: it gives the driver's rows to the app as pump
 /// events, and the app's commands to the driver. The account of the insulin is the driver's alone.
-final class ApexPumpManager: DeviceManager {
+public final class ApexPumpManager: DeviceManager {
 
-    static let pluginIdentifier = "ApexTruCare"
-    var pluginIdentifier: String { Self.pluginIdentifier }
-    let localizedTitle = "Apex TruCare III"
+    public static let pluginIdentifier = "ApexTruCare"
+    public var pluginIdentifier: String { Self.pluginIdentifier }
+    public let localizedTitle = "Apex TruCare III"
 
     let settings: ApexManagerSettings
     let log = ApexManagerLog()
@@ -59,16 +59,16 @@ final class ApexPumpManager: DeviceManager {
         if state.onboarded { startDriver() }
     }
 
-    convenience init?(rawState: RawStateValue) {
+    public convenience init?(rawState: RawStateValue) {
         guard let state = ApexManagerState(rawState: rawState) else { return nil }
         self.init(state: state)
     }
 
-    var rawState: RawStateValue { settings.state.rawState }
+    public var rawState: RawStateValue { settings.state.rawState }
 
-    var isOnboarded: Bool { settings.state.onboarded }
+    public var isOnboarded: Bool { settings.state.onboarded }
 
-    var debugDescription: String {
+    public var debugDescription: String {
         let state = settings.state
         return "ApexPumpManager serial=\(state.serialNumber) onboarded=\(state.onboarded) link=\(link.state) rows=\(state.rows.count)"
     }
@@ -258,7 +258,7 @@ final class ApexPumpManager: DeviceManager {
     }
 
     /// The reservoir the pump last reported; nil until a pump is paired and has answered once.
-    var currentReservoir: Decimal? {
+    public var currentReservoir: Decimal? {
         guard isOnboarded, driver.pumpState.isInitialized else { return nil }
         return Decimal(driver.pumpState.reservoirUnits)
     }
@@ -278,12 +278,12 @@ final class ApexPumpManager: DeviceManager {
 
     var insulinType: InsulinType? { settings.state.insulinType.flatMap { InsulinType(rawValue: $0) } }
 
-    var lastSync: Date? {
+    public var lastSync: Date? {
         let at = driver.pumpState.lastConnection
         return at > 0 ? ApexHostRows.date(at) : nil
     }
 
-    var status: PumpManagerStatus {
+    public var status: PumpManagerStatus {
         let pump = driver.pumpState
         let temp = rows.runningDose()
         let kind = pump.suspended ? "suspended" : (temp != nil ? "temp" : "active")
@@ -342,14 +342,14 @@ final class ApexPumpManager: DeviceManager {
 
     // Alerts of the app
 
-    func acknowledgeAlert(alertIdentifier: LoopKit.Alert.AlertIdentifier) async throws {
+    public func acknowledgeAlert(alertIdentifier: LoopKit.Alert.AlertIdentifier) async throws {
         if alertIdentifier == ApexAlerts.accountOpen {
             settings.update { $0.accountOpen = false }
             log.info("Apex: the user read the alert of the bolus account, insulin commands go again")
         }
     }
 
-    func getSoundBaseURL() -> URL? { nil }
+    public func getSoundBaseURL() -> URL? { nil }
 
-    func getSounds() -> [LoopKit.Alert.Sound] { [] }
+    public func getSounds() -> [LoopKit.Alert.Sound] { [] }
 }

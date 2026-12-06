@@ -1,22 +1,22 @@
 import Foundation
 import LoopKit
 
-/// Bridges the Apex adapter (written against the v1.0.2 LoopKit) to the current LoopKit
-/// `DeviceManager`/`PumpManager` requirements. Keeping this in the Trio target leaves the
-/// ApexKit submodule pinned to the developer's commit.
+/// Bridges the Apex adapter (written against an older LoopKit) to the current LoopKit
+/// `DeviceManager`/`PumpManager` requirements. This is the adapter's only home for the
+/// compatibility overloads and the compatibility `DoseEntry` initializer.
 extension ApexPumpManager {
     /// The Apex screen uses the same threshold for its signal-loss highlight.
-    var inSignalLoss: Bool {
+    public var inSignalLoss: Bool {
         guard let lastSync else { return false }
         return Date().timeIntervalSince(lastSync) > 12 * 60
     }
 
     /// The driver reports a pump that it cannot operate as unsupported.
-    var isInoperable: Bool {
+    public var isInoperable: Bool {
         driver.pumpState.unsupported
     }
 
-    func enactBolus(
+    public func enactBolus(
         decisionId _: UUID?,
         units: Double,
         activationType: BolusActivationType,
@@ -25,7 +25,7 @@ extension ApexPumpManager {
         enactBolus(units: units, activationType: activationType, completion: completion)
     }
 
-    func enactTempBasal(
+    public func enactTempBasal(
         decisionId _: UUID?,
         unitsPerHour: Double,
         for duration: TimeInterval,

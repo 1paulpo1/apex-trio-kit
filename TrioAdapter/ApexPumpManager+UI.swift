@@ -8,36 +8,36 @@ import UIKit
 /// The screens of the Apex pump, as the app asks for them.
 extension ApexPumpManager: PumpManagerUI {
 
-    static func setupViewController(
+    public static func setupViewController(
         initialSettings settings: PumpManagerSetupSettings, bluetoothProvider: BluetoothProvider, colorPalette: LoopUIColorPalette,
         allowDebugFeatures: Bool, prefersToSkipUserInteraction: Bool, allowedInsulinTypes: [InsulinType]
     ) -> SetupUIResult<PumpManagerViewController, PumpManagerUI> {
         .userInteractionRequired(ApexUICoordinator(pumpManager: nil, setup: settings, insulinTypes: allowedInsulinTypes))
     }
 
-    func settingsViewController(
+    public func settingsViewController(
         bluetoothProvider: BluetoothProvider, colorPalette: LoopUIColorPalette, allowDebugFeatures: Bool, allowedInsulinTypes: [InsulinType]
     ) -> PumpManagerViewController {
         ApexUICoordinator(pumpManager: self, setup: nil, insulinTypes: allowedInsulinTypes)
     }
 
-    func deliveryUncertaintyRecoveryViewController(
+    public func deliveryUncertaintyRecoveryViewController(
         colorPalette: LoopUIColorPalette, allowDebugFeatures: Bool
     ) -> (UIViewController & CompletionNotifying) {
         ApexUICoordinator(pumpManager: self, setup: nil, insulinTypes: [])
     }
 
-    func hudProvider(
+    public func hudProvider(
         bluetoothProvider: BluetoothProvider, colorPalette: LoopUIColorPalette, allowedInsulinTypes: [InsulinType]
     ) -> HUDProvider? {
         nil
     }
 
-    static func createHUDView(rawValue: [String: Any]) -> BaseHUDView? { nil }
+    public static func createHUDView(rawValue: [String: Any]) -> BaseHUDView? { nil }
 
-    static var onboardingImage: UIImage? { pumpImage }
+    public static var onboardingImage: UIImage? { pumpImage }
 
-    var smallImage: UIImage? { Self.pumpImage }
+    public var smallImage: UIImage? { Self.pumpImage }
 
     /// The product photo lives in `TrioAdapter/Assets.xcassets`, which the Trio app target compiles into
     /// its bundle. `Bundle(for:)` keeps this working if the adapter is ever moved into a framework.
@@ -45,7 +45,7 @@ extension ApexPumpManager: PumpManagerUI {
         UIImage(named: "apex-pump", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil)
     }
 
-    var pumpStatusHighlight: PumpStatusHighlight? {
+    public var pumpStatusHighlight: PumpStatusHighlight? {
         let pump = driver.pumpState
         if settings.state.accountOpen {
             return PumpStatusHighlight(localizedMessage: "Account not settled", imageName: "exclamationmark.circle.fill", state: .critical)
@@ -65,9 +65,9 @@ extension ApexPumpManager: PumpManagerUI {
         return nil
     }
 
-    var pumpLifecycleProgress: DeviceLifecycleProgress? { nil }
+    public var pumpLifecycleProgress: DeviceLifecycleProgress? { nil }
 
-    var pumpStatusBadge: DeviceStatusBadge? { nil }
+    public var pumpStatusBadge: DeviceStatusBadge? { nil }
 
     /// With no answer of the pump for this long the app shows the signal as lost: two of the longest heartbeat periods.
     private static let signalLossSeconds = 12.0 * 60.0
