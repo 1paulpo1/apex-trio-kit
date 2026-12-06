@@ -8,7 +8,7 @@
 
 **Tech Stack:** Swift 5.0, iOS 17.6, SwiftUI, LoopKit, XCTest, Swift Testing, Xcode 27.1, Trio workspace.
 
-**Spec:** `docs/superpowers/specs/2026-12-06-apex-low-reservoir-pump-alarms-design.md`
+**Spec:** `Docs/superpowers/specs/2026-12-06-apex-low-reservoir-pump-alarms-design.md`
 
 ---
 
@@ -639,8 +639,8 @@ Expected: only the intended ApexKit files and `TrioTests/ApexPumpAlarmTests.swif
 
 ```bash
 cd /Users/paul/.apex-worktrees/2026-12-06-apexkit-xcodeproj
-git log --oneline -1 -- docs/superpowers/specs/2026-12-06-apex-low-reservoir-pump-alarms-design.md
-git log --oneline -1 -- docs/superpowers/plans/2026-12-06-apex-low-reservoir-pump-alarms.md
+git log --oneline -1 -- Docs/superpowers/specs/2026-12-06-apex-low-reservoir-pump-alarms-design.md
+git log --oneline -1 -- Docs/superpowers/plans/2026-12-06-apex-low-reservoir-pump-alarms.md
 ```
 
 Expected: both paths have a commit in the branch history. If either is missing, force-add and commit them before handing off.
