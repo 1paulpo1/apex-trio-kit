@@ -428,7 +428,8 @@ xcodebuild \
   -scheme "Trio Tests" \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.6' \
   test \
-  -only-testing:TrioTests/ApexPumpAlarmTests
+  -only-testing:TrioTests/ApexPumpAlarmTests \
+  -only-testing:TrioTests/ApexPumpAlarmLifecycleTests
 ```
 
 Expected: compile failure because `ApexPumpAlarmDelta` does not exist; after adding it, the manager tests fail because no alerts are issued or retracted.
@@ -535,7 +536,8 @@ xcodebuild \
   -scheme "Trio Tests" \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.6' \
   test \
-  -only-testing:TrioTests/ApexPumpAlarmTests
+  -only-testing:TrioTests/ApexPumpAlarmTests \
+  -only-testing:TrioTests/ApexPumpAlarmLifecycleTests
 ```
 
 Expected: all `ApexPumpAlarmTests` pass.
@@ -611,6 +613,7 @@ xcodebuild \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.6' \
   test \
   -only-testing:TrioTests/ApexPumpAlarmTests \
+  -only-testing:TrioTests/ApexPumpAlarmLifecycleTests \
   -only-testing:TrioTests/ApexReservoirTests
 ```
 
