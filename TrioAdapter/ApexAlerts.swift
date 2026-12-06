@@ -23,6 +23,22 @@ final class ApexAlerts: ApexNotifier {
     /// The identifier of the alert that tells the bolus account is open.
     static let accountOpen = "accountOpen"
 
+    /// The alert name for one active pump alarm code.
+    static func pumpAlarmName(_ code: Int) -> String {
+        "pumpAlarm-\(code)"
+    }
+
+    /// Post one active pump alarm. The pump is already signalling, so this is critical.
+    func pumpAlarm(code: Int) {
+        let alarm = ApexPumpAlarm(code: code)
+        show(Self.pumpAlarmName(code), title: alarm.title, body: alarm.body, urgent: true)
+    }
+
+    /// Retract the alert for one pump alarm that has cleared.
+    func dismissPumpAlarm(code: Int) {
+        retract?(Self.identifier(Self.pumpAlarmName(code)))
+    }
+
     static func identifier(_ name: String) -> LoopKit.Alert.Identifier {
         LoopKit.Alert.Identifier(managerIdentifier: ApexPumpManager.pluginIdentifier, alertIdentifier: name)
     }
@@ -87,6 +103,33 @@ final class ApexAlerts: ApexNotifier {
         case .passwordRefused: return "Apex: the pump refused the password"
         case .pumpSettings: return "Apex: pump settings"
         case .versionUnread: return "Apex: the pump's version was not read"
+        }
+    }
+}
+
+/// A pump alarm as the app names it. Codes without a confirmed label stay generic.
+struct ApexPumpAlarm: Equatable {
+
+    let code: Int
+
+    var title: String {
+        switch code {
+        case 3: return "Apex: button error"
+        case 5: return "Apex: pump battery depleted"
+        case 13: return "Apex: reservoir empty"
+        // Code 14 is confirmed by the pump screen label, not by a second observation.
+        case 14: return "Apex: daily limit reached"
+        default: return "Apex: pump alarm (code \(code))"
+        }
+    }
+
+    var body: String {
+        switch code {
+        case 3: return "The pump reports a button error. Clear the alarm on the pump."
+        case 5: return "Replace the pump battery now."
+        case 13: return "Change the reservoir now."
+        case 14: return "The pump's daily insulin limit has been reached. Check the pump."
+        default: return "The pump reports alarm code \(code). Check the pump and clear the alarm."
         }
     }
 }
