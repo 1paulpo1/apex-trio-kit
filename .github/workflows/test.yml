@@ -40,3 +40,23 @@ jobs:
         with:
           name: logs-macos
           path: test.log
+
+  # The checked-in Xcode project is the second path for the core: framework + tests only.
+  xcode-core:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Build core framework
+        run: set -o pipefail; xcodebuild -project ApexKit.xcodeproj -scheme ApexCore -destination 'platform=iOS Simulator,name=iPhone 16' build 2>&1 | tee xcodebuild-build.log
+      - name: Test core
+        run: set -o pipefail; xcodebuild -project ApexKit.xcodeproj -scheme ApexCoreTests -destination 'platform=iOS Simulator,name=iPhone 16' test 2>&1 | tee xcodebuild-test.log
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-xcode
+          path: |
+            xcodebuild-build.log
+            xcodebuild-test.log

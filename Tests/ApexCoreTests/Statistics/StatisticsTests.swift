@@ -331,7 +331,12 @@ final class StatisticsCasesTests: XCTestCase {
     /// The days of `name` as the driver keeps them, newest first; `digits` for a pump that stamps in decimal digits.
     private func kept(_ name: String, digits: Bool) throws -> [ApexDailyRecord] {
         ApexStamp.digits = digits
-        let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "txt", subdirectory: "Resources/statistics"))
+#if SWIFT_PACKAGE
+        let bundle = Bundle.module
+#else
+        let bundle = Bundle(for: StatisticsCasesTests.self)
+#endif
+        let url = try XCTUnwrap(bundle.url(forResource: name, withExtension: "txt", subdirectory: "Resources/statistics"))
         let lines = try String(contentsOf: url, encoding: .utf8).split(whereSeparator: { $0 == "\n" || $0 == "\r" })
         let frames = lines.filter { !$0.isEmpty }.map { ApexResponseFrame(packedToBytes(String($0))) }
         let store = MemoryStore()

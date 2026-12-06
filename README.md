@@ -14,8 +14,9 @@ moved to Swift. The aim is a pump kit for [Trio](https://github.com/nightscout/T
   It builds, and its tests pass (see the Actions tab).
 - Written, builds, not tried on a pump: the Bluetooth link on CoreBluetooth, `ApexBluetooth`.
 - Written, not tried: the Trio side in `TrioAdapter` (the LoopKit `PumpManager`, the store on
-  disk, the pairing screen and the pump screen). These files are built inside a fork of Trio,
-  not by this package.
+  disk, the pairing screen and the pump screen). It is built by `ApexKit.xcodeproj` as the
+  `ApexKit` framework; `ApexKitPlugin` packages it for the Loop plugin loader. The `ApexKit`
+  and `ApexKitPlugin` targets are built from Trio's workspace, because they need LoopKit.
 - Not done yet: tests on a pump.
 
 The app's side is behind protocols in `Sources/ApexCore/Host`: the link (`ApexLink`), the store
@@ -30,6 +31,13 @@ protocol is described at
 ```
 swift build
 swift test
+```
+
+The core framework and its tests also build from the checked-in Xcode project:
+
+```bash
+xcodebuild -project ApexKit.xcodeproj -scheme ApexCoreTests \
+  -destination 'platform=iOS Simulator,name=iPhone 16 Pro' test
 ```
 
 ## License
@@ -57,7 +65,9 @@ See [DISCLAIMER.md](DISCLAIMER.md).
   «запрос — ответ» и команды. Оно собирается, и его тесты проходят (см. вкладку Actions).
 - Написано, собирается, на помпе не проверено: связь по Bluetooth на CoreBluetooth, `ApexBluetooth`.
 - Написано, не проверено: сторона Trio в `TrioAdapter` (`PumpManager` для LoopKit, хранилище на
-  диске, экран подключения и экран помпы). Эти файлы собираются внутри форка Trio, а не этим пакетом.
+  диске, экран подключения и экран помпы). Собирается проектом `ApexKit.xcodeproj` как фреймворк
+  `ApexKit`; `ApexKitPlugin` упаковывает его для загрузчика плагинов Loop. Цели `ApexKit` и
+  `ApexKitPlugin` собираются из workspace Trio, потому что им нужен LoopKit.
 - Ещё не сделано: проверка на помпе.
 
 Сторона приложения отделена протоколами в `Sources/ApexCore/Host`: связь (`ApexLink`), хранилище
@@ -71,6 +81,13 @@ See [DISCLAIMER.md](DISCLAIMER.md).
 ```
 swift build
 swift test
+```
+
+Основной фреймворк и его тесты также собираются из проекта Xcode, лежащего в репозитории:
+
+```bash
+xcodebuild -project ApexKit.xcodeproj -scheme ApexCoreTests \
+  -destination 'platform=iOS Simulator,name=iPhone 16 Pro' test
 ```
 
 ## Лицензия
