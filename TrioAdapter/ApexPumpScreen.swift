@@ -22,7 +22,6 @@ final class ApexPumpScreenModel: ObservableObject {
     @Published var batteryText = "—"
     @Published var connectionText = "—"
     @Published var pumpLines: [Line] = []
-    @Published var statusLines: [Line] = []
     @Published var heartbeatPeriod: Int
     @Published var message = ""
     @Published var busy = false
@@ -136,32 +135,6 @@ final class ApexPumpScreenModel: ObservableObject {
         pumpNow.append(Line(name: "Last answer", value: Self.time(pump.lastConnection)))
         pumpNow.append(Line(name: "Last heartbeat", value: Self.time(pump.lastHeartbeatAtMs)))
         pumpLines = pumpNow
-
-        var statusNow: [Line] = []
-        if pump.isInitialized {
-            statusNow.append(Line(name: "Reservoir", value: String(format: "%.1f U", pump.reservoirUnits)))
-            statusNow.append(Line(name: "Basal rate", value: String(format: "%.3f U/h", pump.scheduledBasalRate)))
-            if pump.tbrActive {
-                statusNow.append(Line(name: "Temporary basal", value: String(format: "%.3f U/h", pump.tbrRate)))
-            }
-            statusNow.append(Line(name: "Delivery", value: pump.suspended ? "stopped" : "running"))
-            if pump.locked { statusNow.append(Line(name: "Pump lock", value: "locked")) }
-            if !pump.activeAlarmCodes.isEmpty {
-                statusNow.append(Line(name: "Alarms", value: pump.activeAlarmCodes.map { String($0) }.joined(separator: ", ")))
-            }
-        }
-        if batteryText != "—" { statusNow.append(Line(name: "Battery", value: batteryText)) }
-        if let point = pump.reconcilePoint {
-            statusNow.append(Line(name: "Reconciled at", value: Self.time(point.atMs)))
-            if let bolus = point.dayBolusUnits {
-                statusNow.append(Line(name: "Boluses today, pump", value: String(format: "%.3f U", bolus)))
-            }
-            if let basal = point.dayBasalUnits {
-                statusNow.append(Line(name: "Basal today, pump", value: String(format: "%.3f U", basal)))
-            }
-        }
-        if state.accountOpen { statusNow.append(Line(name: "Bolus account", value: "not settled")) }
-        statusLines = statusNow
     }
 
     func setHeartbeatPeriod(_ minutes: Int) {
@@ -482,7 +455,7 @@ struct ApexPumpScreen: View {
                                 .foregroundStyle(.primary)
                             Spacer()
 
-                            Text("\(model.settings?.lowInsulinUnits ?? ApexSettings.lowInsulinUnitsRange.lowerBound) U")
+                            Text("\(lowReservoirUnits) U")
                                 .foregroundStyle(.secondary)
 
                             Image(systemName: "chevron.up.chevron.down")
@@ -585,9 +558,14 @@ struct ApexPumpScreen: View {
         )
     }
 
+    private var lowReservoirUnits: Int {
+        let range = ApexSettings.lowInsulinUnitsRange
+        return min(max(model.settings?.lowInsulinUnits ?? range.lowerBound, range.lowerBound), range.upperBound)
+    }
+
     private var lowReservoirUnitsBinding: Binding<Int> {
         Binding(
-            get: { model.settings?.lowInsulinUnits ?? ApexSettings.lowInsulinUnitsRange.lowerBound },
+            get: { lowReservoirUnits },
             set: { value in model.changeSettings { $0.lowInsulinUnits = value } }
         )
     }

@@ -33,6 +33,7 @@ public final class ApexPumpManager: DeviceManager {
     }
 
     let lock = NSLock()
+    private let alarmQueue = DispatchQueue(label: "apex.kit.pumpAlarms")
     var bolusPhase = BolusPhase.none
     var bolusStarted: ((PumpManagerError?) -> Void)?
     var bolusProgress: ApexBolusProgress?
@@ -49,6 +50,7 @@ public final class ApexPumpManager: DeviceManager {
 
     init(state: ApexManagerState) {
         settings = ApexManagerSettings(state)
+        activePumpAlarmCodes = Set(state.activePumpAlarmCodes ?? [])
         let time = SystemTime()
         store = ApexStoreFile.open(log)
         rows = ApexHostRows(settings, log)
@@ -140,19 +142,22 @@ public final class ApexPumpManager: DeviceManager {
 
     /// The pump is let go for good: the link is dropped and what the driver kept of the pump is forgotten.
     func forgetPump() {
+        alarmQueue.sync {
+            settings.update { state in
+                state.onboarded = false
+                state.activePumpAlarmCodes = []
+                state.rows = []
+                state.runningTbr = nil
+            }
+            clearPumpAlarmsOnQueue()
+        }
         watch?.cancel()
         watch = nil
         link.release("pump removed")
         store.forgetPump(settings.state.serialNumber)
-        clearPumpAlarms()
         lock.lock()
         lastSuspended = nil
         lock.unlock()
-        settings.update { state in
-            state.onboarded = false
-            state.rows = []
-            state.runningTbr = nil
-        }
     }
 
     /// Tell the app the pump is being removed, then run `completion`.
@@ -189,31 +194,36 @@ public final class ApexPumpManager: DeviceManager {
     }
 
     /// Issue alerts for newly active pump alarms and retract the ones that cleared.
+    ///
+    /// Serialized on `alarmQueue`: `forgetPump()` cannot interleave between the delta and the alert
+    /// calls, and a status that arrives while forgetting sees `onboarded == false`.
     private func syncPumpAlarms() {
-        guard isOnboarded else {
-            clearPumpAlarms()
-            return
-        }
-        let new = Set(driver.pumpState.activeAlarmCodes)
-        lock.lock()
-        let old = activePumpAlarmCodes
-        activePumpAlarmCodes = new
-        lock.unlock()
-        let delta = ApexPumpAlarmDelta.between(old: old, new: new)
-        for code in delta.retracted {
-            alerts.dismissPumpAlarm(code: code)
-        }
-        for code in delta.issued {
-            alerts.pumpAlarm(code: code)
+        alarmQueue.sync {
+            guard isOnboarded else {
+                clearPumpAlarmsOnQueue()
+                return
+            }
+            let new = Set(driver.pumpState.activeAlarmCodes)
+            let old = activePumpAlarmCodes
+            guard new != old else { return }
+            activePumpAlarmCodes = new
+            let delta = ApexPumpAlarmDelta.between(old: old, new: new)
+            for code in delta.retracted {
+                alerts.dismissPumpAlarm(code: code)
+            }
+            for code in delta.issued {
+                alerts.pumpAlarm(code: code)
+            }
+            settings.update { $0.activePumpAlarmCodes = new.sorted() }
         }
     }
 
-    /// Retract every pump alarm alert the manager is tracking.
-    private func clearPumpAlarms() {
-        lock.lock()
+    /// Retract every pump alarm alert the manager is tracking. Must run on `alarmQueue`.
+    private func clearPumpAlarmsOnQueue() {
         let old = activePumpAlarmCodes
+        guard !old.isEmpty else { return }
         activePumpAlarmCodes = []
-        lock.unlock()
+        settings.update { $0.activePumpAlarmCodes = [] }
         for code in old {
             alerts.dismissPumpAlarm(code: code)
         }

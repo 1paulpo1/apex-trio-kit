@@ -42,6 +42,9 @@ struct ApexManagerState: Codable, Equatable {
     /// The bolus account could not be settled: no insulin command goes until the user has read the alert.
     var accountOpen = false
 
+    /// Active pump alarm codes already issued as app alerts, so a relaunch can retract them.
+    var activePumpAlarmCodes: [Int]?
+
     /// How many rows the ledger keeps: more than the pump's journal holds.
     static let rowsKept = 300
 
