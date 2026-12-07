@@ -353,6 +353,20 @@
 			path = ApexKitPlugin;
 			sourceTree = "<group>";
 		};
+		B21DF06CC37128E628943BE1 /* ApexKit */ = {
+			isa = PBXGroup;
+			children = (
+				DA649E6730C5C31C00CE4F43 /* ApexAlerts.swift */,
+				DA649E6830C5C31C00CE4F43 /* ApexHostRows.swift */,
+				DA649E6A30C5C31C00CE4F43 /* ApexPumpManager.swift */,
+				DA649E6B30C5C31C00CE4F43 /* ApexPumpManager+Commands.swift */,
+				AFABCB073757CF7932784EB9 /* ApexPumpManager+Compatibility.swift */,
+				DA649E6D30C5C31C00CE4F43 /* ApexPumpManagerState.swift */,
+			);
+			name = ApexKit;
+			path = ApexKit;
+			sourceTree = "<group>";
+		};
 		C2E3105B68585D6FFE10C3F6 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -373,6 +387,7 @@
 				DA649F3E30C5C34A00CE4F43 /* ApexCoreTests */,
 				312BCAF0C90DA1BBCF75262C /* ApexKitPlugin */,
 				C2E3105B68585D6FFE10C3F6 /* Frameworks */,
+				B21DF06CC37128E628943BE1 /* ApexKit */,
 			);
 			sourceTree = "<group>";
 		};
@@ -391,16 +406,10 @@
 		DA649E7030C5C31C00CE4F43 /* TrioAdapter */ = {
 			isa = PBXGroup;
 			children = (
-				DA649E6730C5C31C00CE4F43 /* ApexAlerts.swift */,
-				DA649E6830C5C31C00CE4F43 /* ApexHostRows.swift */,
 				DA649E6930C5C31C00CE4F43 /* ApexPairingView.swift */,
-				DA649E6A30C5C31C00CE4F43 /* ApexPumpManager.swift */,
-				DA649E6B30C5C31C00CE4F43 /* ApexPumpManager+Commands.swift */,
 				DA649E6C30C5C31C00CE4F43 /* ApexPumpManager+UI.swift */,
-				DA649E6D30C5C31C00CE4F43 /* ApexPumpManagerState.swift */,
 				DA649E6E30C5C31C00CE4F43 /* ApexPumpScreen.swift */,
 				DA649E6F30C5C31C00CE4F43 /* Assets.xcassets */,
-				AFABCB073757CF7932784EB9 /* ApexPumpManager+Compatibility.swift */,
 			);
 			path = TrioAdapter;
 			sourceTree = "<group>";
