@@ -175,7 +175,9 @@ uses `pumpAlarmName(code)` as the alert name. `dismissPumpAlarm(code:)` retracts
 
 ### Alert lifecycle
 
-`ApexPumpManager` keeps the codes it has already handled:
+`ApexPumpManager` keeps the codes it has already handled. The set is also saved in
+`ApexManagerState.activePumpAlarmCodes`, so a later app launch can retract an alarm that cleared
+while the app was not running:
 
 ```swift
 private var activePumpAlarmCodes: Set<Int> = []
@@ -191,25 +193,29 @@ struct ApexPumpAlarmDelta: Equatable {
 }
 ```
 
-`syncPumpAlarms()` runs on every `.status` change:
+`syncPumpAlarms()` runs on every `.status` change on a private serial queue:
 
 1. If the manager is not onboarded, clear all tracked pump-alarm alerts and return.
 2. Take `Set(driver.pumpState.activeAlarmCodes)` as the new set.
-3. Read and replace the tracked set under `lock`.
-4. Compute the delta.
-5. Retract cleared codes, then issue new codes.
+3. If it differs from the tracked set, replace it and compute the delta.
+4. Retract cleared codes, then issue new codes.
+5. Save the new set in `ApexManagerState`, so a relaunch can retract it later.
 
 Consequences:
 
 - A repeated status with the same codes produces an empty delta and no new alert.
 - A code that disappears is retracted.
 - A code that disappears and later reappears is issued again.
+- A code that clears while the app is terminated is retracted on the first status after launch,
+  because the set survives in the manager's raw state.
 - Multiple simultaneous codes produce one alert per code.
 - Acknowledging an alert does not change the tracked set; while the code remains active it is not
   reissued.
-- `forgetPump()` calls `clearPumpAlarms()` before resetting the manager state, retracting all tracked
-  pump-alarm alerts.
+- `forgetPump()` sets `onboarded = false`, clears the saved codes, and retracts all tracked
+  pump-alarm alerts on the same serial queue. A status cannot interleave between those steps.
 - A status after `forgetPump()` sees `isOnboarded == false` and clears again harmlessly.
+- On the app side, a retraction clears every unacknowledged history row for the identifier, not
+  just the first, so a cold-start replay plus a genuine re-issue cannot leave a duplicate behind.
 
 No pump events are written and no `PumpAlarmType` mapping is added in this slice.
 
@@ -226,7 +232,12 @@ No pump events are written and no `PumpAlarmType` mapping is added in this slice
   - `ApexPumpAlarmDelta` returns only issued and retracted changes.
   - A manager status with a code issues once; a repeated status does not duplicate it; a cleared
     status retracts it; a reappearing code issues again.
-  - `forgetPump()` retracts an active pump alarm.
+  - A relaunch with a saved active code does not reissue it; a relaunch after the code cleared
+    retracts it.
+  - `forgetPump()` clears onboarding, retracts an active pump alarm, and a status after it does not
+    issue again.
+  - `AlertHistoryStorage.removeAllAlerts` removes every unacknowledged duplicate for one manager and
+    leaves acknowledged history alone.
 
 ## What is left to the builder
 

@@ -614,10 +614,11 @@ xcodebuild \
   test \
   -only-testing:TrioTests/ApexPumpAlarmTests \
   -only-testing:TrioTests/ApexPumpAlarmLifecycleTests \
-  -only-testing:TrioTests/ApexReservoirTests
+  -only-testing:TrioTests/ApexReservoirTests \
+  -only-testing:TrioTests/AlertHistoryStorageAckTests
 ```
 
-Expected: both suites pass. `ApexReservoirTests` remains unchanged.
+Expected: all four suites pass. `ApexReservoirTests` remains unchanged; the alert-storage suite covers duplicate retraction.
 
 - [ ] **Step 5: Smoke-test the settings screen.**
 
