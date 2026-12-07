@@ -39,8 +39,8 @@ extension ApexPumpManager: PumpManagerUI {
 
     public var smallImage: UIImage? { Self.pumpImage }
 
-    /// The product photo lives in `TrioAdapter/Assets.xcassets`, which the Trio app target compiles into
-    /// its bundle. `Bundle(for:)` keeps this working if the adapter is ever moved into a framework.
+    /// The product photo lives in `ApexKitUI/Assets.xcassets`, which the ApexKit target compiles into
+    /// the framework bundle. `Bundle(for:)` finds it there.
     private static var pumpImage: UIImage? {
         UIImage(named: "apex-pump", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil)
     }

@@ -380,7 +380,7 @@
 		DA649DE430C5C22100CE4F43 = {
 			isa = PBXGroup;
 			children = (
-				DA649E7030C5C31C00CE4F43 /* TrioAdapter */,
+				DA649E7030C5C31C00CE4F43 /* ApexKitUI */,
 				DA649DEF30C5C22100CE4F43 /* Products */,
 				DA649ECE30C5C32C00CE4F43 /* ApexCore */,
 				DA649F1630C5C33800CE4F43 /* ApexBluetooth */,
@@ -403,7 +403,7 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		DA649E7030C5C31C00CE4F43 /* TrioAdapter */ = {
+		DA649E7030C5C31C00CE4F43 /* ApexKitUI */ = {
 			isa = PBXGroup;
 			children = (
 				DA649E6930C5C31C00CE4F43 /* ApexPairingView.swift */,
@@ -411,7 +411,8 @@
 				DA649E6E30C5C31C00CE4F43 /* ApexPumpScreen.swift */,
 				DA649E6F30C5C31C00CE4F43 /* Assets.xcassets */,
 			);
-			path = TrioAdapter;
+			name = ApexKitUI;
+			path = ApexKitUI;
 			sourceTree = "<group>";
 		};
 		DA649E7F30C5C32C00CE4F43 /* Basal */ = {
