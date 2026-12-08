@@ -36,11 +36,7 @@ jobs:
             test.log
 
   core-macos:
-    runs-on: macos-26
-    # GitHub-hosted macOS capacity can allocate only one runner at a time.
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-macos
-      cancel-in-progress: false
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -55,11 +51,11 @@ jobs:
           name: logs-macos
           path: test.log
 
+  # Hosted macOS capacity is scarce; run the macOS jobs one at a time.
   xcode-core:
+    needs: core-macos
+    if: always()
     runs-on: xcode-27
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-macos
-      cancel-in-progress: false
     timeout-minutes: 20
     steps:
       - name: Select Xcode version
@@ -81,10 +77,9 @@ jobs:
             xcodebuild-test.log
 
   trio-integration:
+    needs: xcode-core
+    if: always()
     runs-on: xcode-27
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-macos
-      cancel-in-progress: false
     timeout-minutes: 45
     steps:
       - name: Select Xcode version

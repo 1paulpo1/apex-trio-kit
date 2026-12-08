@@ -7,9 +7,9 @@ links here. The field-test numbers below are from a single self-experiment, not 
 
 ## State
 
-- Code baseline: `dev` at `192ca9b` (pairing extraction `9a76c34`).
+- Code baseline: `dev` at `cbfa4bc` (pairing extraction `9a76c34`).
 - Design and plan: `facb949`.
-- CI workflow: `.github/workflows/test.yml` at `192ca9b`.
+- CI workflow: `.github/workflows/test.yml` at the current `dev` tip.
 - UI-only low-reservoir change: `feat/pump-screen-low-reservoir` at `d195a99`; not merged into `dev`.
 - SyaiKit: public `ru-backend` at `344752c`.
 - Trio harness: `1paulpo1/Trio` branch `trio-apex-xcodeproj`; ApexKit submodule `90d956f`, SyaiKit
@@ -23,7 +23,9 @@ links here. The field-test numbers below are from a single self-experiment, not 
 - Trio harness: `1paulpo1/Trio` branch `trio-apex-xcodeproj`.
 - Harness submodules: ApexKit `90d956f`, SyaiKit `344752c`.
 - Integration tests: `TrioTests/ApexReservoirTests` and `TrioTests/ApexPumpAlarmTests`.
-- Core jobs: `core-linux` on `ubuntu-latest`, `core-macos` on `macos-26`.
+- Core jobs: `core-linux` on `ubuntu-latest`, `core-macos` on `macos-15`.
+- macOS jobs run sequentially (`core-macos` -> `xcode-core` -> `trio-integration`) because hosted
+  runner capacity can time out.
 - Triggers: pushes to `dev` and `main`, pull requests to those branches, manual dispatch.
 - Logs: uploaded as workflow artifacts.
 
