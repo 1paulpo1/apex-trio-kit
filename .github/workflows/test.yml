@@ -2,12 +2,22 @@ name: test
 
 on:
   push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  # The core is plain Swift: it builds and runs its tests on Linux, which costs the fewest minutes.
   core-linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Swift version
@@ -25,9 +35,9 @@ jobs:
             build.log
             test.log
 
-  # The same on macOS, where the Bluetooth link builds too.
   core-macos:
     runs-on: macos-26
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Swift version
@@ -41,17 +51,19 @@ jobs:
           name: logs-macos
           path: test.log
 
-  # The checked-in Xcode project is the second path for the core: framework + tests only.
   xcode-core:
-    runs-on: macos-26
+    runs-on: xcode-27
+    timeout-minutes: 20
     steps:
+      - name: Select Xcode version
+        run: sudo xcode-select -s /Applications/Xcode_27.0.app/Contents/Developer
       - uses: actions/checkout@v4
       - name: Xcode version
         run: xcodebuild -version
       - name: Build core framework
-        run: set -o pipefail; xcodebuild -project ApexKit.xcodeproj -scheme ApexCore -destination 'platform=iOS Simulator,name=iPhone 16' build 2>&1 | tee xcodebuild-build.log
+        run: set -o pipefail; xcodebuild -project ApexKit.xcodeproj -scheme ApexCore -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0' build 2>&1 | tee xcodebuild-build.log
       - name: Test core
-        run: set -o pipefail; xcodebuild -project ApexKit.xcodeproj -scheme ApexCoreTests -destination 'platform=iOS Simulator,name=iPhone 16' test 2>&1 | tee xcodebuild-test.log
+        run: set -o pipefail; xcodebuild -project ApexKit.xcodeproj -scheme ApexCoreTests -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0' test 2>&1 | tee xcodebuild-test.log
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -60,3 +72,60 @@ jobs:
           path: |
             xcodebuild-build.log
             xcodebuild-test.log
+
+  trio-integration:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Select Xcode version
+        run: sudo xcode-select -s /Applications/Xcode_27.0.app/Contents/Developer
+      - name: Checkout ApexKit
+        uses: actions/checkout@v4
+        with:
+          path: apexkit
+          fetch-depth: 1
+      - name: Checkout Trio harness
+        uses: actions/checkout@v4
+        with:
+          repository: 1paulpo1/Trio
+          ref: trio-apex-xcodeproj
+          path: trio
+          submodules: recursive
+          fetch-depth: 1
+      - name: Overlay current ApexKit
+        run: |
+          rm -rf trio/ApexKit
+          rsync -a --exclude .git --exclude .build apexkit/ trio/ApexKit/
+      - name: Resolve Swift packages
+        run: |
+          set -o pipefail
+          xcodebuild -resolvePackageDependencies \
+            -workspace trio/Trio.xcworkspace \
+            -scheme "Trio Tests" \
+            -onlyUsePackageVersionsFromResolvedFile
+      - name: Run Apex integration tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -workspace trio/Trio.xcworkspace \
+            -scheme "Trio Tests" \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0' \
+            -only-testing:TrioTests/ApexReservoirTests \
+            -only-testing:TrioTests/ApexPumpAlarmTests \
+            -parallel-testing-enabled NO \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -disableAutomaticPackageResolution \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            2>&1 | tee trio-test.log
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-trio
+          path: trio-test.log
