@@ -1,99 +1,112 @@
-# Apex TruCare III pump driver for iOS loops (work in progress)
+# Apex TruCare III for Trio
 
-This is the Apex pump driver of
-[aaps-apex-driver](https://github.com/russoturisto2026-create/aaps-apex-driver) (version 4 for AAPS),
-moved to Swift. The aim is a pump kit for [Trio](https://github.com/nightscout/Trio).
+Swift driver for the Apex TruCare III insulin pump, built for Trio. This is an independent fork of
+[russoturisto2026-create/apex-trio-kit](https://github.com/russoturisto2026-create/apex-trio-kit).
 
-## State
+> **Not clinically validated. Not a recommendation for general use.**
+>
+> A single self-test is documented in
+> [issue #4](https://github.com/russoturisto2026-create/apex-trio-kit/issues/4). It is a field report,
+> not a clinical study. Current commit pins, CI pins, field-test metrics, and known failure modes are
+> in [Docs/status.md](Docs/status.md), which is updated as the project changes.
 
-**Not ready. Not tested on a pump. Not for use on a person.**
+## What this is
 
-- Done and tested: the core, a plain Swift package `ApexCore` with no Apple frameworks in it. It
-  holds the protocol, the account of boluses and basal, the daily statistics, the pump clock, the
-  reconciliation at the pump's heartbeat, the request and answer exchange and the commands.
-  It builds, and its tests pass (see the Actions tab).
-- Written, builds, not tried on a pump: the Bluetooth link on CoreBluetooth, `ApexBluetooth`.
-- Written, not tried: the Trio side in `ApexKit/` and `ApexKitUI/` (the LoopKit `PumpManager`,
-  the store on disk, the pairing screen and the pump screen). It is built by `ApexKit.xcodeproj`
-  as the `ApexKit` framework; `ApexKitPlugin` packages it for the Loop plugin loader. The
-  `ApexKit` and `ApexKitPlugin` targets are built from Trio's workspace, because they need LoopKit.
-- Not done yet: tests on a pump.
-
-The app's side is behind protocols in `Sources/ApexCore/Host`: the link (`ApexLink`), the store
-(`ApexStore`), the settings, the alerts and the host's history.
-
-The driver works with pumps of protocol 4.10 to 4.12 (firmware 1.0.6.25 to 1.1.1.0). The pump
-protocol is described at
+This repository is an independent Swift port of the Apex pump driver from
+[aaps-apex-driver](https://github.com/russoturisto2026-create/aaps-apex-driver). It targets the Apex
+TruCare III and protocol versions 4.10 to 4.12 (firmware 1.0.6.25 to 1.1.1.0). The pump protocol is
+documented at
 [apex-trucare-III-protocol](https://github.com/russoturisto2026-create/apex-trucare-III-protocol).
 
-## How to build
+The core is a plain Swift package. The Trio adapter and UI live in this repository; they are not part
+of Trio. Branches: `main` stable, `dev` integration, `feat/*` short-lived.
 
-```
+## Features on `dev`
+
+- the `ApexCore` protocol implementation, bolus and basal accounting, daily statistics, pump clock,
+  heartbeat reconciliation, request/response exchange, and commands;
+- the `ApexBluetooth` link on CoreBluetooth;
+- the LoopKit pump manager, on-disk state, host rows, and pump alarm alerts;
+- the pairing flow with serial number, password, and insulin type;
+- the pump screen with delivery, reservoir, battery, and connection status;
+- bolus and basal handling, including suspend and resume;
+- pump settings for notifications, low reservoir, display, language, and heartbeat;
+- the pump setup flow and the `ApexKitPlugin` wrapper for the Loop plugin loader.
+
+The core has unit tests; CI runs them. The Bluetooth link, Trio adapter, and UI are covered by the
+single field report above.
+
+## Architecture
+
+| Path | Responsibility |
+| --- | --- |
+| `Sources/ApexCore` | Protocol, accounting, statistics, clock, exchange, commands, host protocols |
+| `Sources/ApexBluetooth` | CoreBluetooth link to the pump |
+| `ApexKit` | LoopKit pump manager, on-disk state, host rows, alarms |
+| `ApexKitUI` | Pairing screen and pump screen |
+| `ApexKitPlugin` | Loop plugin wrapper |
+| `ApexKit.xcodeproj` | Xcode targets and the core test scheme |
+
+The app-facing side is separated by protocols in `Sources/ApexCore/Host`: the link (`ApexLink`), the
+store (`ApexStore`), settings, alerts, and the host's history.
+
+`ApexKit` and `ApexKitPlugin` need LoopKit, so they are built from Trio's workspace. The checked-in
+Xcode project also builds the core framework and its tests without Trio.
+
+## Build and test
+
+Requirements:
+
+- Swift 5.9 or newer for the Swift package.
+- The core package supports iOS 15 and macOS 12 or newer.
+- Xcode 27 for the checked-in Xcode project; its app targets use an iOS 17.6 deployment target.
+
+Build and test the core package:
+
+```bash
 swift build
 swift test
 ```
 
-The core framework and its tests also build from the checked-in Xcode project:
+Build and test the core from the Xcode project:
 
 ```bash
 xcodebuild -project ApexKit.xcodeproj -scheme ApexCoreTests \
-  -destination 'platform=iOS Simulator,name=iPhone 16 Pro' test
+  -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
+
+The Trio adapter is not a standalone app. Build it from a Trio workspace with the ApexKit project
+checked out at `ApexKit/`.
+
+## Trio integration and CI
+
+The Trio integration is not merged. This fork has no Trio pull request open. The development harness
+is the maintainer's Trio fork branch `trio-apex-xcodeproj`; it is a test harness, not a clean PR
+branch and not a supported Trio release. CI runs the Trio Apex tests against that harness. Commit
+pins and CI pins are in [Docs/status.md](Docs/status.md).
+
+[![test](https://github.com/1paulpo1/apex-trio-kit/actions/workflows/test.yml/badge.svg?branch=dev)](https://github.com/1paulpo1/apex-trio-kit/actions/workflows/test.yml?query=branch%3Adev)
+
+The `test` workflow runs core Linux, core macOS, Xcode 27 core, and Trio integration on pushes to
+`dev` and `main`, pull requests to those branches, and manual dispatch. Logs are kept as workflow
+artifacts.
+
+## Upstream and credits
+
+The original project is
+[russoturisto2026-create/apex-trio-kit](https://github.com/russoturisto2026-create/apex-trio-kit).
+The upstream pull requests #1 to #3 were closed without merge. The field report is
+[issue #4](https://github.com/russoturisto2026-create/apex-trio-kit/issues/4).
+
+The reverse engineering and the original Apex driver codebase are by
+[russoturisto2026-create](https://github.com/russoturisto2026-create). This fork builds on that work.
+The repository cleanup, CI, README, and the UI branch are changes in this fork; `ApexKit` and
+`ApexKitUI` remain derived from the original project.
+
+Coordination is welcome through the upstream issue tracker. This fork does not speak for the
+original author, Trio, or Nightscout.
 
 ## License
 
-GNU Affero General Public License, version 3: see [LICENSE](LICENSE).
-
-## Disclaimer
-
-See [DISCLAIMER.md](DISCLAIMER.md).
-
----
-
-# Драйвер помпы Apex TruCare III для петель на iOS (работа не закончена)
-
-Это драйвер помпы Apex из
-[aaps-apex-driver](https://github.com/russoturisto2026-create/aaps-apex-driver) (версия 4 для AAPS),
-перенесённый на Swift. Цель — набор помпы для [Trio](https://github.com/nightscout/Trio).
-
-## Состояние
-
-**Не готов. Не проверен на помпе. Не для использования на человеке.**
-
-- Сделано и проверено тестами: ядро, обычный Swift-пакет `ApexCore` без библиотек Apple. В нём
-  протокол, учёт болюсов и базала, суточная статистика, часы помпы, сверка на пульсе помпы, обмен
-  «запрос — ответ» и команды. Оно собирается, и его тесты проходят (см. вкладку Actions).
-- Написано, собирается, на помпе не проверено: связь по Bluetooth на CoreBluetooth, `ApexBluetooth`.
-- Написано, не проверено: сторона Trio в `ApexKit/` и `ApexKitUI/` (`PumpManager` для LoopKit,
-  хранилище на диске, экран подключения и экран помпы). Собирается проектом `ApexKit.xcodeproj`
-  как фреймворк `ApexKit`; `ApexKitPlugin` упаковывает его для загрузчика плагинов Loop. Цели
-  `ApexKit` и `ApexKitPlugin` собираются из workspace Trio, потому что им нужен LoopKit.
-- Ещё не сделано: проверка на помпе.
-
-Сторона приложения отделена протоколами в `Sources/ApexCore/Host`: связь (`ApexLink`), хранилище
-(`ApexStore`), настройки, уведомления и история приложения.
-
-Драйвер работает с помпами протокола 4.10–4.12 (прошивки 1.0.6.25–1.1.1.0). Описание протокола
-помпы: [apex-trucare-III-protocol](https://github.com/russoturisto2026-create/apex-trucare-III-protocol).
-
-## Как собрать
-
-```
-swift build
-swift test
-```
-
-Основной фреймворк и его тесты также собираются из проекта Xcode, лежащего в репозитории:
-
-```bash
-xcodebuild -project ApexKit.xcodeproj -scheme ApexCoreTests \
-  -destination 'platform=iOS Simulator,name=iPhone 16 Pro' test
-```
-
-## Лицензия
-
-GNU Affero General Public License, версия 3: см. [LICENSE](LICENSE).
-
-## Отказ от ответственности
-
-См. [DISCLAIMER.md](DISCLAIMER.md).
+This repository is AGPL-3.0; see [LICENSE](LICENSE). Trio is MIT. This fork is not merged into Trio,
+and the license difference has not been resolved with the Trio maintainers.
