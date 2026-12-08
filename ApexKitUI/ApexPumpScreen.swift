@@ -283,7 +283,6 @@ struct ApexPumpScreen: View {
                 Text(reason)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .padding(.top, 4)
             }
 
             if model.settingsBusy {
@@ -445,28 +444,22 @@ struct ApexPumpScreen: View {
                         Text("Normal").tag(ApexSettings.alarmDurationNormal)
                         Text("Short").tag(ApexSettings.alarmDurationShort)
                     }
-                    Button {
-                        withAnimation {
-                            isLowReservoirPickerExpanded.toggle()
+                    HStack {
+                        Text("Low reservoir")
+                        Spacer()
+                        Button {
+                            withAnimation {
+                                isLowReservoirPickerExpanded.toggle()
+                            }
+                        } label: {
+                            HStack {
+                                Text("\(lowReservoirUnits) U")
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.footnote)
+                                    .fontWeight(.medium)
+                            }
                         }
-                    } label: {
-                        HStack {
-                            Text("Low reservoir")
-                                .foregroundStyle(.primary)
-                            Spacer()
-
-                            Text("\(lowReservoirUnits) U")
-                                .foregroundStyle(.secondary)
-
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.footnote)
-                                .fontWeight(.medium)
-                                .foregroundStyle(.secondary)
-                        }
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-
                     if isLowReservoirPickerExpanded {
                         Picker("Low reservoir", selection: lowReservoirUnitsBinding) {
                             ForEach(ApexSettings.lowInsulinUnitsRange, id: \.self) { units in
