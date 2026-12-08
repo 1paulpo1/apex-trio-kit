@@ -37,6 +37,10 @@ jobs:
 
   core-macos:
     runs-on: macos-26
+    # GitHub-hosted macOS capacity can allocate only one runner at a time.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-macos
+      cancel-in-progress: false
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +57,9 @@ jobs:
 
   xcode-core:
     runs-on: xcode-27
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-macos
+      cancel-in-progress: false
     timeout-minutes: 20
     steps:
       - name: Select Xcode version
@@ -75,6 +82,9 @@ jobs:
 
   trio-integration:
     runs-on: xcode-27
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-macos
+      cancel-in-progress: false
     timeout-minutes: 45
     steps:
       - name: Select Xcode version
