@@ -1,6 +1,6 @@
 # ApexKit status and field-test notes
 
-Last updated: 2026-12-08. Update this file when the code, CI, or field-test state changes.
+Last updated: 2026-12-09. Update this file when the code, CI, or field-test state changes.
 
 This is the detailed status record for the independent ApexKit fork. The README stays short and
 links here. The field-test numbers below are from a single self-experiment, not a clinical study.
@@ -18,14 +18,13 @@ links here. The field-test numbers below are from a single self-experiment, not 
 
 ## CI pins
 
-- Runner: `xcode-27`; Xcode selected from `/Applications/Xcode_27.0.app/Contents/Developer`.
-- Simulator: `iPhone 17` / iOS 27.0.
+- Xcode jobs: `macos-26`; Xcode selected from `/Applications/Xcode_26.2.app/Contents/Developer`.
+- Simulator: `iPhone 17` / iOS 26.2.
+- Project format: `objectVersion = 100` (Xcode 26).
 - Trio harness: `1paulpo1/Trio` branch `trio-apex-xcodeproj`.
 - Harness submodules: ApexKit `90d956f`, SyaiKit `344752c`.
 - Integration tests: `TrioTests/ApexReservoirTests` and `TrioTests/ApexPumpAlarmTests`.
 - Core jobs: `core-linux` on `ubuntu-latest`, `core-macos` on `macos-15`.
-- macOS jobs run sequentially (`core-macos` -> `xcode-core` -> `trio-integration`) because hosted
-  runner capacity can time out.
 - Triggers: pushes to `dev` and `main`, pull requests to those branches, manual dispatch.
 - Logs: uploaded as workflow artifacts.
 

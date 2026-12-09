@@ -59,7 +59,7 @@ Requirements:
 
 - Swift 5.9 or newer for the Swift package.
 - The core package supports iOS 15 and macOS 12 or newer.
-- Xcode 27 for the checked-in Xcode project; its app targets use an iOS 17.6 deployment target.
+- Xcode 26.2 or newer for the checked-in Xcode project; its app targets use an iOS 17.6 deployment target.
 
 Build and test the core package:
 
@@ -87,7 +87,7 @@ pins and CI pins are in [Docs/status.md](Docs/status.md).
 
 [![test](https://github.com/1paulpo1/apex-trio-kit/actions/workflows/test.yml/badge.svg?branch=dev)](https://github.com/1paulpo1/apex-trio-kit/actions/workflows/test.yml?query=branch%3Adev)
 
-The `test` workflow runs core Linux, core macOS, Xcode 27 core, and Trio integration on pushes to
+The `test` workflow runs core Linux, core macOS, Xcode 26 core, and Trio integration on pushes to
 `dev` and `main`, pull requests to those branches, and manual dispatch. Logs are kept as workflow
 artifacts.
 
