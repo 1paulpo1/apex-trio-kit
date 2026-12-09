@@ -1,6 +1,6 @@
 # ApexKit status and field-test notes
 
-Last updated: 2026-12-09. Update this file when the code, CI, or field-test state changes.
+Last updated: 2026-12-09. Update this file when the code or field-test state changes.
 
 This is the detailed status record for the independent ApexKit fork. The README stays short and
 links here. The field-test numbers below are from a single self-experiment, not a clinical study.
@@ -9,26 +9,24 @@ links here. The field-test numbers below are from a single self-experiment, not 
 
 - Code baseline: `dev` at `cbfa4bc` (pairing extraction `9a76c34`).
 - Design and plan: `facb949`.
-- CI workflow: `.github/workflows/test.yml` at the current `dev` tip.
+- Automation: none. The GitHub Actions workflow was removed on 2026-12-09 after hosted macOS
+  runners repeatedly timed out. The last run (`48290926463`) failed because `core-macos`,
+  `xcode-core`, and `trio-integration` were canceled after 15 minutes without a runner.
 - UI-only low-reservoir change: `feat/pump-screen-low-reservoir` at `d195a99`; not merged into `dev`.
 - SyaiKit: public `ru-backend` at `344752c`.
 - Trio harness: `1paulpo1/Trio` branch `trio-apex-xcodeproj`; ApexKit submodule `90d956f`, SyaiKit
-  submodule `344752c`. CI overlays the current ApexKit checkout over the submodule.
+  submodule `344752c`. The submodule commit is an ancestor of `dev`, so it remains reachable after
+  the retired feature branch is deleted.
 - Branches: `main` stable, `dev` integration, `feat/*` short-lived.
 
-## CI pins
+## Local verification
 
-- Xcode jobs: `macos-26`; Xcode selected from `/Applications/Xcode_26.2.app/Contents/Developer`.
-- Simulator: `iPhone 17` / iOS 26.2.
+- Core package: `swift test`.
+- Core Xcode tests: `xcodebuild -project ApexKit.xcodeproj -scheme ApexCoreTests \
+  -destination 'platform=iOS Simulator,name=iPhone 17' test`; Xcode 26.2 or newer.
 - Project format: `objectVersion = 100` (Xcode 26).
-- Trio harness: `1paulpo1/Trio` branch `trio-apex-xcodeproj`.
-- Harness submodules: ApexKit `90d956f`, SyaiKit `344752c`.
-- Integration tests: `TrioTests/ApexReservoirTests` and `TrioTests/ApexPumpAlarmTests`.
-- Core jobs: `core-linux` on `ubuntu-latest`, `core-macos` on `macos-26`.
-- macOS jobs run sequentially (`core-macos` -> `xcode-core` -> `trio-integration`) because a hosted
-  `macos-26` runner is not always available for more than one job at once.
-- Triggers: pushes to `dev` and `main`, pull requests to those branches, manual dispatch.
-- Logs: uploaded as workflow artifacts.
+- Trio integration: run from a local Trio workspace using the harness above; it is not part of this
+  repository's automation.
 
 ## Field-test coverage
 
@@ -48,6 +46,11 @@ across ApexKit `e7b25bf` (about 14 h) and `20b993c` plus UI-only changes (about 
 Environment: Trio 1.0.2, iOS 27.3, iPhone 16,1, Apex firmware 1.1.1 / protocol 4.12, Syai Ultra CGM.
 The reservoir change is accounted for by the logged delivery; all but about 1 U is scheduled basal in
 the short gaps between temp segments. Raw logs are private; issue #4 is the public summary.
+
+A later 7-day log on ApexKit `90d956f` (2026-12-04 to 09) is summarized in
+[Docs/2026-12-09-seven-day-log-observations.md](2026-12-09-seven-day-log-observations.md). It covers
+one skipped daily-statistics read after BLE packet loss (8 Dec 12:32) and one 273 s heartbeat gap in
+refill mode (7 Dec 22:49; pump on, battery in — expected pump behavior, watchdog restored it).
 
 ## Known issues and failure modes
 
