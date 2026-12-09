@@ -164,7 +164,8 @@ Not a defect.
 
 ### APXT events to check in the next export
 
-The trace already emits these events; the export mapping is the only change needed to see them:
+The trace already emits these events; the export mapping is the only change needed to see them.
+The exported lines are prefixed `[trace] [driver]`; grep for `APXT|` to find them.
 
 - `SESS|open reason=…`, `SESS|ready`, `SESS|close reason=…` — connection lifetime and its reason;
 - `BLE|ready`, `BLE|gatt_disconnected why=…`, `BLE|link_dead why=…` — link up and down;
