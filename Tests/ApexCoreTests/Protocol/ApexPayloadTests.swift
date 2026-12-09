@@ -44,4 +44,19 @@ final class ApexProtocolTests: XCTestCase {
         XCTAssertEqual(ApexProtocol.onStep(1.16), 46 * ApexProtocol.doseScale, accuracy: 1e-9)
         XCTAssertEqual(ApexProtocol.onStep(1.17), 47 * ApexProtocol.doseScale, accuracy: 1e-9)
     }
+
+    func testEveryRateOnThePumpsStepComesBackExactly() {
+        for steps in 0...1000 {
+            let rate = ApexProtocol.rate(steps: steps)
+            XCTAssertEqual(ApexProtocol.onStep(rate), rate, "step \(steps)")
+        }
+    }
+
+    func testTheTemporaryBasalPayloadKeepsEveryStepOnThePumpsScale() {
+        for steps in 0...1000 {
+            let rate = ApexProtocol.onStep(ApexProtocol.rate(steps: steps))
+            let payload = ApexPayload.absoluteTbr(rate: rate, quarterHours: 1)
+            XCTAssertEqual(Int(payload[2]) | Int(payload[3]) << 8, steps, "step \(steps)")
+        }
+    }
 }
