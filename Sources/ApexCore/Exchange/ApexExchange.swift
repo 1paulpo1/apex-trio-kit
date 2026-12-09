@@ -191,6 +191,13 @@ public final class ApexExchange: ApexLinkListener {
             finished(what, ok: false, outcome: "no_password", queuedAt: queuedAt, startedAt: startedAt)
             return Exchanged(answered: false, answer: nil)
         }
+        // A request that never left the phone says nothing about the pump. Count only a send that failed
+        // on a link that was ready: a missing link is a link problem, see `PumpDown`.
+        if !link.isConnected {
+            log.warn("Apex: \(what) not sent: the link is down")
+            finished(what, ok: false, outcome: "no_link", queuedAt: queuedAt, startedAt: startedAt)
+            return Exchanged(answered: false, answer: nil)
+        }
         settleAfterConnecting()
         keepRequestsApart()
         keepClearOfHeartbeat()
@@ -199,10 +206,15 @@ public final class ApexExchange: ApexLinkListener {
             asked += 1
             let latch = arm(match, burst: burstOf)
             if !sender() {
-                log.error("Apex: could not send \(what)")
                 abort()
-                pumpDown.noteReachability(reached: false, why: "not_sent")
-                finished(what, ok: false, outcome: "not_sent", queuedAt: queuedAt, startedAt: startedAt)
+                if link.isConnected {
+                    log.error("Apex: could not send \(what)")
+                    pumpDown.noteReachability(reached: false, why: "not_sent")
+                    finished(what, ok: false, outcome: "not_sent", queuedAt: queuedAt, startedAt: startedAt)
+                } else {
+                    log.warn("Apex: \(what) not sent: the link went down")
+                    finished(what, ok: false, outcome: "no_link", queuedAt: queuedAt, startedAt: startedAt)
+                }
                 return Exchanged(answered: false, answer: nil)
             }
             let answered = burstOf == nil ? awaitAnswer(latch, what) : awaitBurst(latch, what, burstFrameCap: burstFrameCap)

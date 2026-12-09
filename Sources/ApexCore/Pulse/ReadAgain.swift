@@ -44,21 +44,24 @@ public struct JournalRead<Record> {
 /// An answer whose count of records is 0 is an empty journal: a state of the pump, taken at once. An
 /// answer whose count says there are records, and none of them could be read, brings nothing.
 ///
-/// Three reads in a row that brought nothing at all (no answer, or an answer with no record read) are a pump
-/// that does not work, whatever was read: a fourth read would not help, and no command may go to such a
-/// pump. The pump is taken as not working, see `PumpDown`: what runs now ends as not done, a bolus or
-/// a temporary basal as a command not carried out.
+/// Three reads in a row that brought nothing at all (no answer, or an answer with no record read), while
+/// the link was up, are a pump that does not work, whatever was read: a fourth read would not help, and no
+/// command may go to such a pump. The pump is taken as not working, see `PumpDown`: what runs now ends as
+/// not done, a bolus or a temporary basal as a command not carried out. A read that cannot be sent because
+/// the link is down is not one of those reads: the next heartbeat reads the object again.
 public enum ReadAgain {
 
     /// One answer of several frames, `what`, read by `read` again while it brings nothing sound, see the
     /// rules above. `brokenIn` gives the broken-looking records of an answer, empty when all look sound.
-    /// Nil when it is not read this time.
+    /// `linkUp`, when given, stops the reads while the link is down: a read that cannot be sent is not an
+    /// unanswered read, and the next heartbeat reads it again. Nil when it is not read this time.
     public static func journal<Record>(
         _ log: ApexLog,
         what: String,
         read: () -> ApexJournalAnswer<Record>?,
         notWorking: (String) -> Void,
-        brokenIn: (ApexJournalAnswer<Record>) -> [ApexRead<Record>]
+        brokenIn: (ApexJournalAnswer<Record>) -> [ApexRead<Record>],
+        linkUp: (() -> Bool)? = nil
     ) -> JournalRead<Record>? {
         let reads = ReadRule.reads
         var earlier: [ApexJournalAnswer<Record>] = []
@@ -66,8 +69,21 @@ public enum ReadAgain {
         var sameRun = 0
         var answered = 0
         var holed = 0
+        var linkWentDown = false
         for attempt in 1...reads {
+            // A read that cannot be sent is not an unanswered read. Leave it to the next heartbeat
+            // rather than asking again during the reconnect, see `ApexExchange`.
+            if let linkUp, !linkUp() {
+                log.warn("Apex: the \(what) read \(attempt) of \(reads) not made: the link is down, the next heartbeat reads it again")
+                linkWentDown = true
+                break
+            }
             guard let answer = read() else {
+                if let linkUp, !linkUp() {
+                    log.warn("Apex: the \(what) read \(attempt) of \(reads) not sent: the link is down, the next heartbeat reads it again")
+                    linkWentDown = true
+                    break
+                }
                 log.warn("Apex: the \(what) read \(attempt) of \(reads) got no answer")
                 continue
             }
@@ -111,6 +127,10 @@ public enum ReadAgain {
             return nil
         }
         if last == nil {
+            if linkWentDown {
+                log.warn("Apex: the \(what) was not read this time: the link went down, the next heartbeat reads it again")
+                return nil
+            }
             log.warn("Apex: no answer to the read of the \(what), it is not read this time")
             notWorking("\(reads) reads of the \(what) brought nothing")
             return nil

@@ -156,7 +156,7 @@ final class PumpDownTests: XCTestCase {
 
     func testThreeRequestsThatReachedNothingTheLinkDroppedThePumpDown() {
         XCTAssertFalse(deep.noteReachability(reached: false, why: "silent"))
-        XCTAssertFalse(deep.noteReachability(reached: false, why: "not_sent"))
+        XCTAssertFalse(deep.noteReachability(reached: false, why: "write_failed"))
         XCTAssertFalse(deep.down)
         XCTAssertTrue(deep.noteReachability(reached: false, why: "silent"))
         XCTAssertTrue(deep.down)
@@ -366,6 +366,60 @@ final class ReadAgainTests: XCTestCase {
         let broken = answer([0, 1], recordCount: 2)
         XCTAssertNil(journal([broken, broken, answer([0, 2], recordCount: 2)], zeroIsBroken: true))
         XCTAssertEqual(reads, 3)
+    }
+
+    func testAPartialJournalIsNotReadAgainWhenTheLinkWentDownAndThePumpIsNotTakenAsNotWorking() {
+        let partial = answer(Array(1...9), recordCount: 10, lost: 1)
+        let read = ReadAgain.journal(
+            log, what: "journal",
+            read: {
+                reads += 1
+                return partial
+            },
+            notWorking: { notWorking.append($0) },
+            brokenIn: { _ in [] },
+            linkUp: { self.reads == 0 }
+        )
+        XCTAssertNil(read)
+        XCTAssertEqual(reads, 1)
+        XCTAssertTrue(notWorking.isEmpty)
+    }
+}
+
+final class ApexExchangeLinkTests: XCTestCase {
+
+    func testARequestNotSentOnADownLinkIsNotCountedTowardThePumpNotWorking() {
+        let log = CollectingLog()
+        let time = TestTime()
+        let preferences = TestPreferences()
+        let link = TestLink()
+        link.isConnected = false
+        let exchange = ApexExchange(
+            log, preferences, link, ApexTrace(log, preferences, time), CollectingNotifier(), time
+        )
+        for _ in 0..<PumpDown.unreachableBeforeDown {
+            XCTAssertNil(exchange.sendAndWait(ApexProtocol.ReadOpcode.statusV1) { _ in false })
+        }
+        XCTAssertTrue(link.writes.isEmpty)
+        XCTAssertTrue(link.dropped.isEmpty)
+        XCTAssertFalse(log.lines.contains { $0.contains("the pump is taken as not working") })
+    }
+
+    func testARequestThatFailedOnAReadyLinkIsStillCountedTowardThePumpNotWorking() {
+        let log = CollectingLog()
+        let time = TestTime()
+        let preferences = TestPreferences()
+        let link = TestLink()
+        link.acceptsWrite = false
+        let exchange = ApexExchange(
+            log, preferences, link, ApexTrace(log, preferences, time), CollectingNotifier(), time
+        )
+        for _ in 0..<PumpDown.unreachableBeforeDown {
+            XCTAssertNil(exchange.sendAndWait(ApexProtocol.ReadOpcode.statusV1) { _ in false })
+        }
+        XCTAssertEqual(link.writes.count, PumpDown.unreachableBeforeDown)
+        XCTAssertFalse(link.dropped.isEmpty)
+        XCTAssertTrue(log.lines.contains { $0.contains("the pump is taken as not working") })
     }
 }
 
