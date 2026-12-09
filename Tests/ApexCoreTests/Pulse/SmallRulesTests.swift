@@ -276,6 +276,18 @@ final class HeartbeatOverdueTests: XCTestCase {
         XCTAssertTrue(isOverdue(last + 4 * minute + HeartbeatOverdue.slackMs, last, start, 0, 2 * minute))
     }
 
+    func testTheWatchdogCallsTheRefillGapLateAtTwoPeriodsAndTheSlack() {
+        let last = start + 10 * minute
+        XCTAssertFalse(HeartbeatOverdue.isLate(nowMs: last + 4 * minute, lastBeatMs: last, startedMs: start, periodMs: 2 * minute))
+        XCTAssertTrue(
+            HeartbeatOverdue.isLate(nowMs: last + 4 * minute + HeartbeatOverdue.slackMs, lastBeatMs: last, startedMs: start, periodMs: 2 * minute)
+        )
+    }
+
+    func testNoDataBeforeTheWatchBeginsIsNotLate() {
+        XCTAssertFalse(HeartbeatOverdue.isLate(nowMs: start, lastBeatMs: 0, startedMs: 0, periodMs: 2 * minute))
+    }
+
     func testWithNoHeartbeatYetTheWaitCountsFromWhenTheWatchBegan() {
         XCTAssertFalse(isOverdue(start + 5 * minute, 0, start, 0, 5 * minute))
         XCTAssertTrue(isOverdue(start + 11 * minute, 0, start, 0, 5 * minute))
@@ -291,6 +303,32 @@ final class HeartbeatOverdueTests: XCTestCase {
         let asked = start + 11 * minute
         let beat = asked + minute
         XCTAssertFalse(isOverdue(beat + 5 * minute, beat, start, asked, 5 * minute))
+    }
+
+    /// The refill-mode gap of 7 Dec: 273 s without a heartbeat on a 2-minute period. The watchdog asks,
+    /// the pump answers, and the period the user chose goes to the pump again.
+    func testThePeriodComesBackAfterARefillHeartbeatGap() {
+        let log = CollectingLog()
+        let time = TestTime()
+        let preferences = TestPreferences()
+        preferences.heartbeatPeriod = 2
+        let link = TestLink()
+        link.replies = [hexToBytes(Frames.statusV1), hexToBytes(Frames.ack)]
+        let trace = ApexTrace(log, preferences, time)
+        let exchange = ApexExchange(log, preferences, link, trace, CollectingNotifier(), time)
+        let state = ApexPumpState()
+        let manager = ApexManager(
+            log, preferences, time, state, trace, exchange, ApexBolusDelivery(log, time, exchange)
+        )
+        let watch = HeartbeatOverdue(log, state, manager, trace)
+        state.lastHeartbeatAtMs = time.nowMs()
+        watch.start(nowMs: time.nowMs())
+
+        XCTAssertTrue(watch.check(nowMs: time.nowMs() + 273_000, ready: true, alreadyWaiting: false))
+        XCTAssertTrue(watch.ask())
+        XCTAssertEqual(exchange.heartbeatPeriodMs, 2 * ApexClock.minuteMs)
+        XCTAssertEqual(link.writes.count, 2)
+        XCTAssertTrue(log.lines.contains { $0.contains("the pump answered: its heartbeat is set again") })
     }
 }
 

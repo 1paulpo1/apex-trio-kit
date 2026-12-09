@@ -142,6 +142,15 @@ public final class HeartbeatOverdue {
         askedAtMs = 0
     }
 
+    /// True when no heartbeat came for the watchdog's wait, whether or not the pump was asked yet.
+    /// The screen uses this to tell the user that no pump data is coming.
+    public func isLate(nowMs: Int) -> Bool {
+        Self.isLate(
+            nowMs: nowMs, lastBeatMs: pumpState.lastHeartbeatAtMs, startedMs: startedAtMs,
+            periodMs: manager.heartbeatPeriodMinutes() * ApexClock.minuteMs
+        )
+    }
+
     /// Looked at every `checkMs`: true when the read is to be run now, the heartbeat being overdue.
     /// `ready`: a pump is paired and its password given. `alreadyWaiting`: a read of this kind waits its turn already.
     public func check(nowMs: Int, ready: Bool, alreadyWaiting: Bool) -> Bool {
@@ -178,11 +187,16 @@ public final class HeartbeatOverdue {
     public static let slackMs = 30_000
 
     /// True when no heartbeat came for `overduePeriods` periods of `periodMs` and `slackMs`, counted
-    /// from the last heartbeat, `lastBeatMs`, or from when the watch began, `startedMs`, whichever is
-    /// later; and the pump was not asked within the last period, `askedMs`.
-    public static func isOverdue(nowMs: Int, lastBeatMs: Int, startedMs: Int, askedMs: Int, periodMs: Int) -> Bool {
+    /// from the last heartbeat, `lastBeatMs`, or from when the watch began, `startedMs`, whichever is later.
+    public static func isLate(nowMs: Int, lastBeatMs: Int, startedMs: Int, periodMs: Int) -> Bool {
         let since = max(lastBeatMs, startedMs)
-        if nowMs - since < overduePeriods * periodMs + slackMs { return false }
+        guard since > 0 else { return false }
+        return nowMs - since >= overduePeriods * periodMs + slackMs
+    }
+
+    /// The wait of `isLate`, and the pump was not asked within the last period, `askedMs`.
+    public static func isOverdue(nowMs: Int, lastBeatMs: Int, startedMs: Int, askedMs: Int, periodMs: Int) -> Bool {
+        guard isLate(nowMs: nowMs, lastBeatMs: lastBeatMs, startedMs: startedMs, periodMs: periodMs) else { return false }
         return askedMs == 0 || nowMs - askedMs >= periodMs
     }
 }

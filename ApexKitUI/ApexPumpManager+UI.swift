@@ -59,6 +59,9 @@ extension ApexPumpManager: PumpManagerUI {
         if let lastSync, Date().timeIntervalSince(lastSync) > Self.signalLossSeconds {
             return PumpStatusHighlight(localizedMessage: "Signal loss", imageName: "exclamationmark.circle.fill", state: .critical)
         }
+        if noPumpData {
+            return PumpStatusHighlight(localizedMessage: "No pump data", imageName: "exclamationmark.triangle.fill", state: .warning)
+        }
         if pump.suspended {
             return PumpStatusHighlight(localizedMessage: "Pump stopped", imageName: "pause.circle.fill", state: .warning)
         }
@@ -71,6 +74,13 @@ extension ApexPumpManager: PumpManagerUI {
 
     /// With no answer of the pump for this long the app shows the signal as lost: two of the longest heartbeat periods.
     private static let signalLossSeconds = 12.0 * 60.0
+
+    /// The heartbeat is late enough for the watchdog. The pump may still answer a status read, so this is
+    /// separate from the signal-loss highlight: no heartbeat means no fresh pump data for the loop.
+    private var noPumpData: Bool {
+        guard driver.pumpState.isInitialized else { return false }
+        return driver.heartbeatOverdue.isLate(nowMs: driver.time.nowMs())
+    }
 }
 
 /// The navigation of the Apex screens: the pairing for a new pump, the pump screen for a paired one.

@@ -23,13 +23,17 @@ final class TestLink: ApexLink {
     var linkUpAtMs = 0
     var passwordOK = true
     var acceptsWrite = true
+    /// Answers handed to the exchange, in turn, from the write that carries the request.
+    var replies: [[UInt8]] = []
     private(set) var writes: [[UInt8]] = []
     private(set) var dropped: [String] = []
     weak var listener: ApexLinkListener?
 
     func write(_ bytes: [UInt8]) -> Bool {
         writes.append(bytes)
-        return isConnected && acceptsWrite
+        guard isConnected && acceptsWrite else { return false }
+        if !replies.isEmpty { listener?.onDataReceived(replies.removeFirst()) }
+        return true
     }
 
     func connect(_ reason: String) {}
