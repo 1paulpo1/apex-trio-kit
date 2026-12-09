@@ -1,7 +1,8 @@
 # ApexKit — seven-day log observations, 2026-12-04 … 2026-12-09
 
-**Status:** review complete. R1, H1, F1, and the false short-bolus report are fixed; APXT
-diagnostics are enabled for the next field export.
+**Status:** review complete. R1 (link-aware journal reads), H1 (no-pump-data status warning), F1
+(exact pump-step rates), and the false short-bolus report are fixed; APXT diagnostics are enabled
+for the next field export.
 **Window:** 2026-12-04 00:34 – 2026-12-09 14:25 (+03:00); 176,932 lines; about 29 MB.
 **Trio:** 1.0.2 (1), dev `1.0.2.110`, branch `trio-apex-xcodeproj`, commit `7a3cfce`.
 **ApexKit observed:** `90d956f`; **current:** `274e24f`; **SyaiKit:** `344752c`.
@@ -149,7 +150,9 @@ Not a defect.
 - The original export contained only Apex warn/error lines; `info`, `debug`, and `APXT` were absent,
   so link up/down, heartbeat-period commands, and the exact BLE disconnect reason were not visible.
   **Changed:** the host `OSLogCapture` mapping now includes `ApexTruCare → apex.kit`, so APXT info
-  lines are included in the pump export. The next run must confirm this.
+  lines are included in the pump export. This is a one-line host-side change in
+  `Trio/Sources/Logger/Export/OSLogCapture.swift`, not part of the ApexKit submodule commit. The next
+  run must confirm it.
 - `log.warn` and `log.error` are both exported as `Pump [error]`; severity has to be inferred from
   the text. This remains a host export limitation.
 - `ReadAgain` used to write `got no answer` even when the request was never sent, which was
