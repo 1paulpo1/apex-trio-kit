@@ -51,7 +51,10 @@ jobs:
           name: logs-macos
           path: test.log
 
+  # Only one macos-26 job can get a hosted runner at a time in this repository.
   xcode-core:
+    needs: core-macos
+    if: always()
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -74,6 +77,8 @@ jobs:
             xcodebuild-test.log
 
   trio-integration:
+    needs: xcode-core
+    if: always()
     runs-on: macos-26
     timeout-minutes: 45
     steps:

@@ -25,6 +25,8 @@ links here. The field-test numbers below are from a single self-experiment, not 
 - Harness submodules: ApexKit `90d956f`, SyaiKit `344752c`.
 - Integration tests: `TrioTests/ApexReservoirTests` and `TrioTests/ApexPumpAlarmTests`.
 - Core jobs: `core-linux` on `ubuntu-latest`, `core-macos` on `macos-15`.
+- Xcode and Trio jobs run sequentially (`core-macos` -> `xcode-core` -> `trio-integration`)
+  because a hosted `macos-26` runner is not always available for both at once.
 - Triggers: pushes to `dev` and `main`, pull requests to those branches, manual dispatch.
 - Logs: uploaded as workflow artifacts.
 
