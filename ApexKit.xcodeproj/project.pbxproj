@@ -8,11 +8,14 @@
 
 /* Begin PBXBuildFile section */
 		087F671201225BBEEA625E66 /* ApexKitPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B42C675866D4E1E31BA0E60 /* ApexKitPlugin.swift */; };
+		159A52A620A9788D7DC29DEF /* ApexCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E0D30C5C26700CE4F43 /* ApexCore.framework */; };
+		27E025DD807AD774928E196A /* ApexBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E2930C5C27A00CE4F43 /* ApexBluetooth.framework */; };
 		29E75C9A89F3C0DAEF1226C4 /* Resources in Resources */ = {isa = PBXBuildFile; fileRef = 41A7CFADBDC60A584DCF7BF0 /* Resources */; };
 		31DEBC0AACE4B8E4C2ACC29F /* ApexCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E0D30C5C26700CE4F43 /* ApexCore.framework */; };
 		39E9635A4744E995A2140854 /* ApexPumpManager+Pairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DA8C289599EBDD17654134C /* ApexPumpManager+Pairing.swift */; };
 		3F9706B692F262DADB67253D /* ApexCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E0D30C5C26700CE4F43 /* ApexCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		49137512646A6B9463011AA8 /* LoopKitUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E921E7D811B04CD595257DD3 /* LoopKitUI.framework */; };
+		6A027FBA41F250603A7605BF /* SmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 688BA40ADDA837601F4EE4CF /* SmokeTests.swift */; };
 		93BC95EA7566EE1DC33598C2 /* ApexBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E2930C5C27A00CE4F43 /* ApexBluetooth.framework */; };
 		95BDA693EE6903D2E82E66BD /* ApexKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649DEE30C5C22100CE4F43 /* ApexKit.framework */; };
 		B1E90BD8038623644322E0C7 /* ApexCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E0D30C5C26700CE4F43 /* ApexCore.framework */; };
@@ -129,6 +132,7 @@
 		DA649F5A30C5C34A00CE4F43 /* BasalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649F1930C5C34A00CE4F43 /* BasalTests.swift */; };
 		E3F4318D0A47322F4EECC319 /* ApexCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E0D30C5C26700CE4F43 /* ApexCore.framework */; };
 		EA4AAD25E5701BF118B6B641 /* CoreBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 834ECF3318454FD2C56C4D67 /* CoreBluetooth.framework */; };
+		FCCF919739A16928668A0E7D /* ApexKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649DEE30C5C22100CE4F43 /* ApexKit.framework */; };
 		FDDDF8696EF9E1A9A8275773 /* ApexPumpManager+Compatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFABCB073757CF7932784EB9 /* ApexPumpManager+Compatibility.swift */; };
 /* End PBXBuildFile section */
 
@@ -154,12 +158,33 @@
 			remoteGlobalIDString = DA649DED30C5C22100CE4F43;
 			remoteInfo = ApexKit;
 		};
+		6052E61B6E18E5CDAFEDE88C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DA649DE530C5C22100CE4F43 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DA649E2830C5C27A00CE4F43;
+			remoteInfo = ApexBluetooth;
+		};
+		9C9BF01104FD374719A923A7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DA649DE530C5C22100CE4F43 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DA649DED30C5C22100CE4F43;
+			remoteInfo = ApexKit;
+		};
 		B2CFB6E279AC86135D420269 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = DA649DE530C5C22100CE4F43 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = DA649E2830C5C27A00CE4F43;
 			remoteInfo = ApexBluetooth;
+		};
+		B82CB8E3401FA85218EB0B34 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DA649DE530C5C22100CE4F43 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DA649E0C30C5C26700CE4F43;
+			remoteInfo = ApexCore;
 		};
 		C64B0104F73061C2C86D58AC /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -190,10 +215,12 @@
 		3DA8C289599EBDD17654134C /* ApexPumpManager+Pairing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ApexPumpManager+Pairing.swift"; sourceTree = "<group>"; };
 		41A7CFADBDC60A584DCF7BF0 /* Resources */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; path = Resources; sourceTree = "<group>"; };
 		67B43BB252494D065328D23C /* LoopKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; lastKnownFileType = wrapper.framework; path = LoopKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		688BA40ADDA837601F4EE4CF /* SmokeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SmokeTests.swift; sourceTree = "<group>"; };
 		7B42C675866D4E1E31BA0E60 /* ApexKitPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexKitPlugin.swift; sourceTree = "<group>"; };
 		834ECF3318454FD2C56C4D67 /* CoreBluetooth.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreBluetooth.framework; path = System/Library/Frameworks/CoreBluetooth.framework; sourceTree = SDKROOT; };
 		AFABCB073757CF7932784EB9 /* ApexPumpManager+Compatibility.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ApexPumpManager+Compatibility.swift"; sourceTree = "<group>"; };
 		B02491220EB174716140CC11 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		BA9773E18AC2FB18944F5CBE /* ApexKitTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ApexKitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA649DEE30C5C22100CE4F43 /* ApexKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = ApexKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA649E0D30C5C26700CE4F43 /* ApexCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = ApexCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA649E2930C5C27A00CE4F43 /* ApexBluetooth.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = ApexBluetooth.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -310,6 +337,16 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		29519DC8A4E82E415C293F03 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FCCF919739A16928668A0E7D /* ApexKit.framework in Frameworks */,
+				159A52A620A9788D7DC29DEF /* ApexCore.framework in Frameworks */,
+				27E025DD807AD774928E196A /* ApexBluetooth.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		DA649DEB30C5C22100CE4F43 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
@@ -393,6 +430,7 @@
 				312BCAF0C90DA1BBCF75262C /* ApexKitPlugin */,
 				C2E3105B68585D6FFE10C3F6 /* Frameworks */,
 				B21DF06CC37128E628943BE1 /* ApexKit */,
+				F0FA17634690CDF3EC913439 /* ApexKitTests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -404,6 +442,7 @@
 				DA649E2930C5C27A00CE4F43 /* ApexBluetooth.framework */,
 				DA649E4530C5C28A00CE4F43 /* ApexKitPlugin.loopplugin */,
 				DA649E6030C5C2FF00CE4F43 /* ApexCoreTests.xctest */,
+				BA9773E18AC2FB18944F5CBE /* ApexKitTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -716,6 +755,15 @@
 			path = Tests/ApexCoreTests;
 			sourceTree = "<group>";
 		};
+		F0FA17634690CDF3EC913439 /* ApexKitTests */ = {
+			isa = PBXGroup;
+			children = (
+				688BA40ADDA837601F4EE4CF /* SmokeTests.swift */,
+			);
+			name = ApexKitTests;
+			path = ApexKitTests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXHeadersBuildPhase section */
@@ -742,6 +790,26 @@
 /* End PBXHeadersBuildPhase section */
 
 /* Begin PBXNativeTarget section */
+		8C258657B8FFB70E302D36A1 /* ApexKitTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D21CA4D16A9FD8B5950AD83B /* Build configuration list for PBXNativeTarget "ApexKitTests" */;
+			buildPhases = (
+				C4E6463A86C18B936CEB55BC /* Sources */,
+				29519DC8A4E82E415C293F03 /* Frameworks */,
+				EC4AACBDE8BDBE56D19B0E15 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				18EF81CBC2AB720D573471B7 /* PBXTargetDependency */,
+				36DA97E4B2CE6B9BEA8320D6 /* PBXTargetDependency */,
+				E3B09F36CBBA312A9961603A /* PBXTargetDependency */,
+			);
+			name = ApexKitTests;
+			productName = ApexKitTests;
+			productReference = BA9773E18AC2FB18944F5CBE /* ApexKitTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		DA649DED30C5C22100CE4F43 /* ApexKit */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = DA649E0230C5C22100CE4F43 /* Build configuration list for PBXNativeTarget "ApexKit" */;
@@ -883,6 +951,7 @@
 				DA649E2830C5C27A00CE4F43 /* ApexBluetooth */,
 				DA649E4430C5C28A00CE4F43 /* ApexKitPlugin */,
 				DA649E5F30C5C2FF00CE4F43 /* ApexCoreTests */,
+				8C258657B8FFB70E302D36A1 /* ApexKitTests */,
 			);
 		};
 /* End PBXProject section */
@@ -915,9 +984,24 @@
 				29E75C9A89F3C0DAEF1226C4 /* Resources in Resources */,
 			);
 		};
+		EC4AACBDE8BDBE56D19B0E15 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		C4E6463A86C18B936CEB55BC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6A027FBA41F250603A7605BF /* SmokeTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		DA649DEA30C5C22100CE4F43 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
@@ -1055,6 +1139,18 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		18EF81CBC2AB720D573471B7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ApexKit;
+			target = DA649DED30C5C22100CE4F43 /* ApexKit */;
+			targetProxy = 9C9BF01104FD374719A923A7 /* PBXContainerItemProxy */;
+		};
+		36DA97E4B2CE6B9BEA8320D6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ApexCore;
+			target = DA649E0C30C5C26700CE4F43 /* ApexCore */;
+			targetProxy = B82CB8E3401FA85218EB0B34 /* PBXContainerItemProxy */;
+		};
 		494FDE3E3454A2F254FBC230 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = ApexCore;
@@ -1085,9 +1181,64 @@
 			target = DA649E2830C5C27A00CE4F43 /* ApexBluetooth */;
 			targetProxy = B2CFB6E279AC86135D420269 /* PBXContainerItemProxy */;
 		};
+		E3B09F36CBBA312A9961603A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ApexBluetooth;
+			target = DA649E2830C5C27A00CE4F43 /* ApexBluetooth */;
+			targetProxy = 6052E61B6E18E5CDAFEDE88C /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		0273009C7551200D65ADF4AE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.apex.ApexKitTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "";
+			};
+			name = Debug;
+		};
+		CB23A3455229B20F19FC3E0E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.apex.ApexKitTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 		DA649E0030C5C22100CE4F43 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1554,6 +1705,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		D21CA4D16A9FD8B5950AD83B /* Build configuration list for PBXNativeTarget "ApexKitTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CB23A3455229B20F19FC3E0E /* Release */,
+				0273009C7551200D65ADF4AE /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		DA649DE830C5C22100CE4F43 /* Build configuration list for PBXProject "ApexKit" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
