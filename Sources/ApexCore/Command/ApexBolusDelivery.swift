@@ -4,12 +4,17 @@ public final class ApexBolusDelivery {
 
     private let log: ApexLog
     private let time: ApexTime
-    private let exchange: ApexExchange
+    private let exchange: ApexCommandPort
+    private let timing: ApexBolusTiming
 
-    public init(_ log: ApexLog, _ time: ApexTime, _ exchange: ApexExchange) {
+    public init(
+        _ log: ApexLog, _ time: ApexTime, _ exchange: ApexCommandPort,
+        timing: ApexBolusTiming = .default
+    ) {
         self.log = log
         self.time = time
         self.exchange = exchange
+        self.timing = timing
     }
 
     /// What the pump has reported delivered of the running bolus, U.
@@ -80,14 +85,16 @@ public final class ApexBolusDelivery {
         inProgress = true
         defer { inProgress = false }
 
-        let answer = exchange.sendControlAndWait(ApexProtocol.ControlOpcode.bolus, payload: payload)
+        let answer = exchange.sendControlAndWait(
+            ApexProtocol.ControlOpcode.bolus, payload: payload, group: ApexProtocol.groupControl
+        )
         if answer == .refused { return .refused }
         // The time to a first progress frame is counted from the pump's acceptance.
         let acceptedAt = time.uptimeMs()
         let overBy = acceptedAt + durationMs + BolusTiming.afterEndMs
         if answer == .none {
-            let until = acceptedAt + Self.firstProgressWaitMs
-            while progressFrames == 0 && !bolusFinished && time.uptimeMs() < until { time.sleep(ms: Self.bolusPollMs) }
+            let until = acceptedAt + timing.firstProgressWaitMs
+            while progressFrames == 0 && !bolusFinished && time.uptimeMs() < until { time.sleep(ms: timing.pollMs) }
             if progressFrames == 0 && !bolusFinished { return .notSent }
             log.warn("Apex: the pump did not answer the bolus command but delivers: its progress frames came")
         }
@@ -114,7 +121,7 @@ public final class ApexBolusDelivery {
                 log.warn("Apex: the bolus of \(units) U is over by its time, its completion frame did not come")
                 break
             }
-            time.sleep(ms: Self.bolusPollMs)
+            time.sleep(ms: timing.pollMs)
         }
         // The completion frame carries a little more than the last progress frame: reported once more.
         if bolusDelivered != lastReported { onProgress(bolusDelivered) }
@@ -178,9 +185,4 @@ public final class ApexBolusDelivery {
         exchange.noteUnaskedFrame()
         log.debug("Apex: bolus finished at \(bolusDelivered) U")
     }
-
-    /// How often the running bolus is looked at.
-    private static let bolusPollMs = 500
-    /// How long a command the pump did not answer waits for a first progress frame before it counts as not taken.
-    private static let firstProgressWaitMs = 5_000
 }

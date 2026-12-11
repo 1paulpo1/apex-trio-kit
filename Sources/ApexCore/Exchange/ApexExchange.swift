@@ -27,6 +27,10 @@ public final class ApexExchange: ApexLinkListener {
     private let trace: ApexTrace
     private let time: ApexTime
 
+    /// How long one ask of the pump waits for its answer, ms. Production is `ApexConst.commandTimeoutMs`;
+    /// tests inject a short one so a silence scenario does not wait the nine seconds.
+    private let commandTimeoutMs: Int
+
     public weak var frameSink: ApexFrameSink?
 
     /// Called when the pump's heartbeat frame came, on the Bluetooth queue. Set once, by the driver.
@@ -35,12 +39,16 @@ public final class ApexExchange: ApexLinkListener {
     /// Called when a new link is up and the sink knows it, on the Bluetooth queue. Set once, by the driver.
     @Atomic public var onLinkReady: (() -> Void)?
 
-    public init(_ log: ApexLog, _ preferences: ApexPreferences, _ link: ApexLink, _ trace: ApexTrace, _ notifier: ApexNotifier, _ time: ApexTime) {
+    public init(
+        _ log: ApexLog, _ preferences: ApexPreferences, _ link: ApexLink, _ trace: ApexTrace,
+        _ notifier: ApexNotifier, _ time: ApexTime, commandTimeoutMs: Int = ApexConst.commandTimeoutMs
+    ) {
         self.log = log
         self.preferences = preferences
         self.link = link
         self.trace = trace
         self.time = time
+        self.commandTimeoutMs = commandTimeoutMs
         pumpDown = PumpDown(log, trace, dropLink: { [weak link] in link?.drop($0) }, tellUser: { [weak notifier] down in
             if down {
                 notifier?.post(.pumpNoAnswer, detail: "the pump gives no usable answer", urgent: true)
@@ -411,7 +419,7 @@ public final class ApexExchange: ApexLinkListener {
     }
 
     private func awaitAnswer(_ latch: DispatchSemaphore, _ what: String) -> Bool {
-        let released = latch.wait(timeout: .now() + .milliseconds(ApexConst.commandTimeoutMs)) == .success
+        let released = latch.wait(timeout: .now() + .milliseconds(commandTimeoutMs)) == .success
         disarm()
         // A dropped link releases the wait as well, and that is a failure, not an answer.
         if released && linkLost {
@@ -435,7 +443,7 @@ public final class ApexExchange: ApexLinkListener {
     /// write while it is still delivering notifications.
     private func awaitBurst(_ latch: DispatchSemaphore, _ what: String, burstFrameCap: Int) -> Bool {
         // On the clock that only goes forward: a phone clock corrected meanwhile must not end or stretch the wait.
-        let deadline = time.uptimeMs() + ApexConst.commandTimeoutMs
+        let deadline = time.uptimeMs() + commandTimeoutMs
         var matched = false
         while time.uptimeMs() < deadline {
             if !matched && latch.wait(timeout: .now() + .milliseconds(Self.burstPollMs)) == .success {
@@ -659,3 +667,5 @@ public final class ApexExchange: ApexLinkListener {
     /// How long the line stays quiet after a complete burst, so the stack has finished with its notifications before the next write.
     private static let burstSettleMs = 200
 }
+
+extension ApexExchange: ApexCommandPort {}
