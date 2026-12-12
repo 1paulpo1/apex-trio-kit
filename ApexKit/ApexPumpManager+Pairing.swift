@@ -99,6 +99,15 @@ extension ApexPumpManager {
         done("Pairing was cancelled.")
     }
 
+    /// Give the pump a new random Bluetooth password, in its turn: the driver stores both readings the
+    /// pump may hold before the link the pump drops comes back, so the new password needs no showing.
+    /// `completion` gets nil when the pump took the change, else why it did not.
+    func changePumpPassword(completion: @escaping (String?) -> Void) {
+        driver.changeBtPassword { outcome, _ in
+            completion(outcome.failure)
+        }
+    }
+
     /// Put the snapshot back. The attempted pump's passwords go while its serial is still the current
     /// one, so no password for a pump that was not paired is left behind; the snapshot's are then
     /// written back through their setters, so the store follows.

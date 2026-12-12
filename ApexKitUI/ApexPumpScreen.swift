@@ -199,6 +199,26 @@ final class ApexPumpScreenModel: ObservableObject {
         }
     }
 
+    /// Give the pump a new random Bluetooth password: the driver stores the new one, so it is never
+    /// shown. Success is the short message, failure the same through `actionError`.
+    func changePassword() {
+        busy = true
+        message = "Changing the pump password."
+        pumpManager.changePumpPassword { [weak self] failure in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.busy = false
+                if let failure {
+                    self.message = failure
+                    self.actionError = failure
+                } else {
+                    self.message = "The pump has a new Bluetooth password."
+                }
+                self.read()
+            }
+        }
+    }
+
     private static func time(_ ms: Int) -> String {
         if ms <= 0 { return "never" }
         return DateFormatter.localizedString(from: ApexHostRows.date(ms), dateStyle: .none, timeStyle: .medium)
@@ -220,6 +240,7 @@ struct ApexPumpScreen: View {
     @State private var askRemove = false
     @State private var askSuspend = false
     @State private var askResume = false
+    @State private var askChangePassword = false
 
     var body: some View {
         Form {
@@ -235,6 +256,18 @@ struct ApexPumpScreen: View {
             Section(
                 header: Text("Danger zone")
             ) {
+                Button { askChangePassword = true } label: {
+                    Text("Change pump password")
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(model.busy || model.actionBusy || model.settingsBusy)
+                .alert("Change the pump password?", isPresented: $askChangePassword) {
+                    Button("Change password") { model.changePassword() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("The pump will get a new random Bluetooth password and the old one will stop working. The app stores the new password.")
+                }
+                if model.busy { ProgressView() }
                 Button(role: .destructive) { askRemove = true }
                 label: {
                     Text(String(
