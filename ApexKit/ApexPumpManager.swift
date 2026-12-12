@@ -363,7 +363,8 @@ public final class ApexPumpManager: DeviceManager {
         )
         return PumpManagerStatus(
             timeZone: TimeZone.current, device: device, pumpBatteryChargeRemaining: pump.batteryPercent.map { Double($0) / 100.0 },
-            basalDeliveryState: basal, bolusState: bolus, insulinType: insulinType
+            basalDeliveryState: basal, bolusState: bolus, insulinType: insulinType,
+            deliveryIsUncertain: driver.deliveryIsUncertain
         )
     }
 

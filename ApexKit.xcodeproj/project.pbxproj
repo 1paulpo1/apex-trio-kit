@@ -41,6 +41,7 @@
 		DA649E7630C5C31C00CE4F43 /* ApexPumpManager+Commands.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649E6B30C5C31C00CE4F43 /* ApexPumpManager+Commands.swift */; };
 		DA649E7730C5C31C00CE4F43 /* ApexPumpManagerState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649E6D30C5C31C00CE4F43 /* ApexPumpManagerState.swift */; };
 		DA649E7830C5C31C00CE4F43 /* ApexPairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649E6930C5C31C00CE4F43 /* ApexPairingView.swift */; };
+		E02A435949A049F837782E63 /* ApexUncertaintyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45C25C83560F4FB3C2EF059F /* ApexUncertaintyView.swift */; };
 		DA649E7930C5C31C00CE4F43 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DA649E6F30C5C31C00CE4F43 /* Assets.xcassets */; };
 		DA649ECF30C5C32C00CE4F43 /* ReadAgain.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649EBA30C5C32C00CE4F43 /* ReadAgain.swift */; };
 		DA649ED030C5C32C00CE4F43 /* ExchangeRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649E9430C5C32C00CE4F43 /* ExchangeRules.swift */; };
@@ -253,6 +254,7 @@
 		DA649E6730C5C31C00CE4F43 /* ApexAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApexAlerts.swift; sourceTree = "<group>"; };
 		DA649E6830C5C31C00CE4F43 /* ApexHostRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApexHostRows.swift; sourceTree = "<group>"; };
 		DA649E6930C5C31C00CE4F43 /* ApexPairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApexPairingView.swift; sourceTree = "<group>"; };
+		45C25C83560F4FB3C2EF059F /* ApexUncertaintyView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexUncertaintyView.swift; sourceTree = "<group>"; };
 		DA649E6A30C5C31C00CE4F43 /* ApexPumpManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApexPumpManager.swift; sourceTree = "<group>"; };
 		DA649E6B30C5C31C00CE4F43 /* ApexPumpManager+Commands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ApexPumpManager+Commands.swift"; sourceTree = "<group>"; };
 		DA649E6C30C5C31C00CE4F43 /* ApexPumpManager+UI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ApexPumpManager+UI.swift"; sourceTree = "<group>"; };
@@ -487,6 +489,7 @@
 			isa = PBXGroup;
 			children = (
 				DA649E6930C5C31C00CE4F43 /* ApexPairingView.swift */,
+				45C25C83560F4FB3C2EF059F /* ApexUncertaintyView.swift */,
 				DA649E6C30C5C31C00CE4F43 /* ApexPumpManager+UI.swift */,
 				DA649E6E30C5C31C00CE4F43 /* ApexPumpScreen.swift */,
 				DA649E6F30C5C31C00CE4F43 /* Assets.xcassets */,
@@ -1067,6 +1070,7 @@
 				DA649E7630C5C31C00CE4F43 /* ApexPumpManager+Commands.swift in Sources */,
 				DA649E7730C5C31C00CE4F43 /* ApexPumpManagerState.swift in Sources */,
 				DA649E7830C5C31C00CE4F43 /* ApexPairingView.swift in Sources */,
+				E02A435949A049F837782E63 /* ApexUncertaintyView.swift in Sources */,
 				FDDDF8696EF9E1A9A8275773 /* ApexPumpManager+Compatibility.swift in Sources */,
 				39E9635A4744E995A2140854 /* ApexPumpManager+Pairing.swift in Sources */,
 				3AF4DD69FF3878AD5758297A /* ApexStoreFile.swift in Sources */,

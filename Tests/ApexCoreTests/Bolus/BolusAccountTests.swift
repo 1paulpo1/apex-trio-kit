@@ -183,6 +183,26 @@ final class BolusAccountTests: XCTestCase {
         XCTAssertEqual(pairs[1]?.id, ours.id)
     }
 
+    func testAnUncertainActionIsNeverShortenedBeforeReconciliation() {
+        let store = MemoryStore()
+        let account = BolusAccount(store, "12345678")
+        let (action, row) = account.commandAccepted(acceptedAtMs: 1, units: 1.0, type: "NORMAL", uncertain: true)
+        XCTAssertTrue(row.uncertain)
+        XCTAssertTrue(account.hasUncertainDelivery())
+
+        let ended = account.finished(
+            action, reportedUnits: 0.5, frames: 1, cancelPressed: true, cancelAccepted: true, completed: false
+        )
+        XCTAssertNil(account.seenRow(ended))
+        XCTAssertTrue(account.hasUncertainDelivery())
+    }
+
+    func testAnOldActionWithoutUncertainDecodesAsCertain() throws {
+        let json = #"{"id":1,"acceptedAtMs":10,"amount":1.0,"type":"NORMAL","journalTopSeq":0,"frames":0,"cancelPressed":false,"cancelAccepted":false,"completed":false}"#
+        let action = try JSONDecoder().decode(Action.self, from: Data(json.utf8))
+        XCTAssertFalse(action.uncertain)
+    }
+
     func testOurBolusHasItsCellFromTheMomentThePumpAcceptedItWithNoRecordYet() throws {
         pastOf(3)
         let action = accepted(0, 0.5, "SMB")

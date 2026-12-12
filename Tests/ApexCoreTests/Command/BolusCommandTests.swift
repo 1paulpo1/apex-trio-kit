@@ -101,6 +101,53 @@ final class BolusCommandTests: XCTestCase {
         XCTAssertTrue(result.enacted)
     }
 
+    func testSilenceOpensAnUncertainActionAndDoesNotSignalAcceptance() throws {
+        let bench = BolusCommandBench()
+        bench.port.answerForOpcode = { opcode in
+            opcode == ApexProtocol.ControlOpcode.cancelBolus ? .accepted : .none
+        }
+
+        let result = bench.command.deliver(asked: 1.0, type: "NORMAL", serial: "12345678")
+
+        XCTAssertTrue(result.uncertain)
+        XCTAssertEqual(result.failure, .deliveryUncertain)
+        XCTAssertTrue(result.enacted)
+        XCTAssertEqual(bench.store.cells("12345678").count, 1)
+        let action = try XCTUnwrap(bench.store.cells("12345678").first?.action)
+        XCTAssertTrue(action.uncertain)
+        XCTAssertEqual(action.amount, 1.0)
+        XCTAssertEqual(action.seenUnits, 0.0)
+        XCTAssertNil(BolusAccount(bench.store, "12345678").seenRow(action))
+        guard case let .earlyBolus(row) = bench.carrier.written.first else { return XCTFail("no early row") }
+        XCTAssertTrue(row.uncertain)
+        XCTAssertEqual(row.amountUnits, 1.0)
+    }
+
+    func testALateCompletionDoesNotShortenTheUncertainRow() throws {
+        let bench = BolusCommandBench()
+        bench.port.answerForOpcode = { opcode in
+            opcode == ApexProtocol.ControlOpcode.cancelBolus ? .accepted : .none
+        }
+        bench.port.onSendOpcode = { opcode in
+            if opcode == ApexProtocol.ControlOpcode.cancelBolus {
+                bench.delivery.onCompleted(ApexResponseFrame(pumpFrame(
+                    object: ApexProtocol.ObjectType.bolusCompleted, payload: [20, 0]
+                )))
+            }
+        }
+
+        let result = bench.command.deliver(asked: 1.0, type: "NORMAL", serial: "12345678")
+
+        XCTAssertTrue(result.uncertain)
+        XCTAssertFalse(result.success)
+        XCTAssertEqual(result.failure, .deliveryUncertain)
+        let action = try XCTUnwrap(bench.store.cells("12345678").first?.action)
+        XCTAssertTrue(action.uncertain)
+        XCTAssertEqual(action.seenUnits, 0.5)
+        XCTAssertNil(BolusAccount(bench.store, "12345678").seenRow(action))
+        XCTAssertFalse(bench.carrier.written.contains { if case .bolus = $0 { return true }; return false })
+    }
+
     func testACancelIsConfirmedOnlyByThePumpOrTheEndOfTheBolus() {
         XCTAssertTrue(BolusCommand.Result(
             success: false, enacted: false, deliveredUnits: 0, failure: .bolusCancelled, cancelPressed: true

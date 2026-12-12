@@ -32,6 +32,8 @@ public final class ApexBolusDelivery {
     @Atomic private var bolusCancelPressed = false
     @Atomic private var stopRequested = false
     @Atomic private var cancelSent = false
+    /// The pump answered the bolus command with silence and no progress: it may hold the bolus.
+    @Atomic private var uncertain = false
     private let stopLock = NSLock()
     /// Progress frames of the running bolus so far: the pump's word that it took the command, when it gave no other.
     @Atomic private var progressFrames = 0
@@ -103,6 +105,7 @@ public final class ApexBolusDelivery {
         units: Double,
         durationMs: Int,
         onAccepted: (Int) -> Void,
+        onUncertain: @escaping (Int) -> Void = { _ in },
         onProgress: (Double) -> Void,
         onHeartbeat: (Int) -> Void
     ) -> ApexBolusOutcome {
@@ -112,6 +115,7 @@ public final class ApexBolusDelivery {
         bolusCancelPressed = false
         progressFrames = 0
         heartbeatAtMs = 0
+        uncertain = false
         guard let payload = ApexPayload.bolus(units) else {
             log.error("Apex: the bolus of \(units) U cannot be carried by the pump")
             return .notSent
@@ -124,6 +128,7 @@ public final class ApexBolusDelivery {
         }
         cancelSent = false
 
+        let sentAt = time.nowMs()
         let answer = exchange.sendControlAndWait(
             ApexProtocol.ControlOpcode.bolus, payload: payload, group: ApexProtocol.groupControl
         )
@@ -134,18 +139,26 @@ public final class ApexBolusDelivery {
         if answer == .none {
             let until = acceptedAt + timing.firstProgressWaitMs
             while progressFrames == 0 && !bolusFinished && time.uptimeMs() < until { time.sleep(ms: timing.pollMs) }
-            if progressFrames == 0 && !bolusFinished { return .notSent }
-            log.warn("Apex: the pump did not answer the bolus command but delivers: its progress frames came")
+            if progressFrames == 0 && !bolusFinished {
+                uncertain = true
+                onUncertain(sentAt)
+                log.warn("Apex: the pump did not answer the bolus command and sent no progress: the delivery is uncertain")
+            } else {
+                log.warn("Apex: the pump did not answer the bolus command but delivers: its progress frames came")
+                onAccepted(time.nowMs())
+            }
+        } else {
+            onAccepted(time.nowMs())
         }
-        onAccepted(time.nowMs())
-        var lastReported = -1.0
+        // Nothing was reported in the uncertain case, so the starting point is not reported as progress.
+        var lastReported = uncertain ? bolusDelivered : -1.0
         while !bolusFinished && !bolusCancelAccepted {
             let delivered = bolusDelivered
             if delivered != lastReported {
                 lastReported = delivered
                 onProgress(delivered)
             }
-            if bolusCancelPressed && !bolusCancelAccepted && !cancelSent {
+            if (bolusCancelPressed || uncertain) && !bolusCancelAccepted && !cancelSent {
                 cancelSent = true
                 let answer = exchange.sendControlAndWait(
                     ApexProtocol.ControlOpcode.cancelBolus, payload: [0x00, 0x00], group: ApexProtocol.groupQuery
@@ -182,13 +195,15 @@ public final class ApexBolusDelivery {
             heartbeatAtMs = 0
             onHeartbeat(late)
         }
-        return .delivered(ApexBolusOutcome.Delivered(
+        let delivered = ApexBolusOutcome.Delivered(
             reportedUnits: bolusDelivered,
             cancelled: bolusCancelAccepted,
             completed: bolusFinished,
             frames: progressFrames,
             cancelPressed: bolusCancelPressed
-        ))
+        )
+        if uncertain && !bolusFinished { return .uncertain(delivered) }
+        return .delivered(delivered)
     }
 
     /// A progress frame of the running bolus.

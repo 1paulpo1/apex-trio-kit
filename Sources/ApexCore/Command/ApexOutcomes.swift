@@ -7,9 +7,14 @@ public enum ApexBolusOutcome: Equatable {
     /// The pump refused the command: nothing was delivered.
     case refused
 
-    /// The command never reached the pump, or it never answered and sent no progress frames: nothing
-    /// is known to be delivered, and no row is made.
+    /// The command never reached the pump: nothing is known to be delivered, and no row is made. A
+    /// command that was sent but never answered and sent no progress frames is a different fact:
+    /// it may have been delivered, see `uncertain`.
     case notSent
+
+    /// The pump did not answer the bolus command and sent no progress frames: it may have taken
+    /// the bolus all the same, so the delivery stays uncertain until it is settled from the record.
+    case uncertain(Delivered)
 
     /// The pump accepted the bolus and it was followed to its end.
     case delivered(Delivered)

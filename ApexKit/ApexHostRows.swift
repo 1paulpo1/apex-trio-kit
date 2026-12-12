@@ -59,7 +59,7 @@ final class ApexHostRows: HostCarrier, HostHistory {
         let syncId = "apex-bolus-t\(row.tempId)"
         keep(ApexManagerState.Row(syncId: syncId, atMs: row.timestampMs, units: row.amountUnits, key: nil, waits: true))
         emit?([bolusEvent(syncId, atMs: row.timestampMs, units: row.amountUnits, type: row.type, final: false)])
-        onBolusAccepted?()
+        if !row.uncertain { onBolusAccepted?() }
     }
 
     private func bolus(_ row: HostWrite.Bolus) {

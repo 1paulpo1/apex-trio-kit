@@ -3,23 +3,36 @@ import XCTest
 
 final class BolusDeliverySeamTests: XCTestCase {
 
-    func testSilenceWithoutProgressUsesTheInjectedWaitAndIsNotSent() {
+    func testSilenceWithoutProgressIsUncertainAtTheOrderedDose() {
         let time = TestTime()
         let port = ScriptedCommandPort()
-        port.answer = .none
+        port.answerForOpcode = { opcode in
+            opcode == ApexProtocol.ControlOpcode.cancelBolus ? .accepted : .none
+        }
         let delivery = ApexBolusDelivery(
             CollectingLog(), time, port,
             timing: ApexBolusTiming(firstProgressWaitMs: 100, pollMs: 10)
         )
+        var uncertainAt: [Int] = []
+        let sentAt = time.nowMs()
 
         let outcome = delivery.bolus(
             units: 1.0, durationMs: 60_000,
-            onAccepted: { _ in }, onProgress: { _ in }, onHeartbeat: { _ in }
+            onAccepted: { _ in XCTFail("silence is not acceptance") },
+            onUncertain: { uncertainAt.append($0) },
+            onProgress: { _ in XCTFail("nothing was reported") },
+            onHeartbeat: { _ in }
         )
 
-        XCTAssertEqual(outcome, .notSent)
-        XCTAssertEqual(time.uptimeMs() - 1_000_000, 100, "the loop must use the injected wait, not five seconds")
-        XCTAssertEqual(port.commands.map { $0.opcode }, [ApexProtocol.ControlOpcode.bolus])
+        XCTAssertEqual(uncertainAt, [sentAt])
+        guard case let .uncertain(delivered) = outcome else { return XCTFail("expected uncertainty") }
+        XCTAssertTrue(delivered.cancelled)
+        XCTAssertFalse(delivered.completed)
+        XCTAssertEqual(time.uptimeMs() - 1_000_000, 100)
+        XCTAssertEqual(
+            port.commands.map { $0.opcode },
+            [ApexProtocol.ControlOpcode.bolus, ApexProtocol.ControlOpcode.cancelBolus]
+        )
     }
 
     func testProgressInsideTheSilenceWindowIsFollowedAsAccepted() {
@@ -39,7 +52,9 @@ final class BolusDeliverySeamTests: XCTestCase {
 
         let outcome = delivery.bolus(
             units: 1.0, durationMs: 60_000,
-            onAccepted: { _ in }, onProgress: { _ in }, onHeartbeat: { _ in }
+            onAccepted: { _ in },
+            onUncertain: { _ in XCTFail("progress is acceptance") },
+            onProgress: { _ in }, onHeartbeat: { _ in }
         )
 
         XCTAssertEqual(outcome, .delivered(.init(reportedUnits: 1.0, completed: true, frames: 1)))

@@ -45,6 +45,14 @@ public final class ApexDriver {
 
     public var bolusCommandActive: Bool { bolusCommandRunning }
 
+    /// An open bolus of ours was never confirmed by the pump: it may hold the dose until the
+    /// reconciliation settles it from the pump's record.
+    public var deliveryIsUncertain: Bool {
+        let serial = pumpState.serialNumber
+        guard !serial.isEmpty else { return false }
+        return BolusAccount(store, serial).hasUncertainDelivery()
+    }
+
     @discardableResult
     public func requestStopBolus() -> Bool {
         guard bolusCommandActive else { return false }

@@ -150,7 +150,9 @@ extension ApexPumpManager: PumpManager {
             answer?(Self.error(result.failure, otherwise: "the bolus was not delivered"))
         }
         if let cancel {
-            if result.cancelWasConfirmed {
+            if result.uncertain && !result.cancelAccepted && !result.completed {
+                cancel(.failure(.uncertainDelivery))
+            } else if result.cancelWasConfirmed {
                 cancel(.success(nil))
             } else {
                 cancel(.failure(Self.error(result.failure, otherwise: "the bolus was not cancelled")))
@@ -330,6 +332,7 @@ extension ApexPumpManager: PumpManager {
     }
 
     private static func error(_ failure: ApexMessage?, otherwise text: String) -> PumpManagerError {
+        if failure == .deliveryUncertain { return .uncertainDelivery }
         let error = ApexKitError(failure?.text ?? text)
         if failure == .notConnected { return .connection(error) }
         return .deviceState(error)

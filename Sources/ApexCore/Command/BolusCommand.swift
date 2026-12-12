@@ -92,6 +92,7 @@ public final class BolusCommand {
         }
         let account = BolusAccount(store, serial)
         var action: Action?
+        var wasUncertain = false
         var heartbeatDuringBolus: Int?
         let slow = pumpState.bolusIsSlow
         let outcome = delivery.bolus(
@@ -102,6 +103,12 @@ public final class BolusCommand {
                 action = accepted.action
                 carrier.carry(.earlyBolus(accepted.row), serial: serial)
                 trace.event(.state, "bolus_accepted", ["order": atMs, "units": units, "type": type])
+            },
+            onUncertain: { atMs in
+                let accepted = account.commandAccepted(acceptedAtMs: atMs, units: units, type: type, uncertain: true)
+                action = accepted.action
+                self.carrier.carry(.earlyBolus(accepted.row), serial: serial)
+                wasUncertain = true
             },
             onProgress: { delivered in
                 onProgress(delivered)
@@ -120,6 +127,27 @@ public final class BolusCommand {
                 success: false, enacted: false, deliveredUnits: 0, failure: .bolusCancelled, cancelPressed: true
             )
         }
+        if case let .uncertain(delivered) = outcome {
+            guard let order = action else {
+                log.error("Apex: the pump may hold a bolus of \(units) U, but its action was not opened")
+                return Result(
+                    success: false, enacted: false, deliveredUnits: delivered.reportedUnits, failure: .deliveryUncertain,
+                    uncertain: true, cancelPressed: delivered.cancelPressed, cancelAccepted: delivered.cancelled,
+                    completed: delivered.completed
+                )
+            }
+            _ = account.finished(
+                order, reportedUnits: delivered.reportedUnits, frames: delivered.frames,
+                cancelPressed: delivered.cancelPressed, cancelAccepted: delivered.cancelled, completed: delivered.completed
+            )
+            let answered = heartbeatDuringBolus.map { heartbeatTick.run(heartbeatAtMs: $0) } ?? true
+            trace.event(.state, "bolus_uncertain", ["order": order.acceptedAtMs, "units": delivered.reportedUnits, "answered": answered])
+            return Result(
+                success: false, enacted: true, deliveredUnits: delivered.reportedUnits, failure: .deliveryUncertain,
+                uncertain: true, cancelPressed: delivered.cancelPressed, cancelAccepted: delivered.cancelled,
+                completed: delivered.completed
+            )
+        }
         guard case let .delivered(delivered) = outcome, let order = action else {
             let failure: ApexMessage = outcome == .refused ? .refusedByPump : .bolusFailed
             log.error("Apex: bolus of \(units) U not started, \(failure.text)")
@@ -128,6 +156,7 @@ public final class BolusCommand {
             if let noted = heartbeatDuringBolus ?? delivery.takeNotedHeartbeat() { heartbeatTick.run(heartbeatAtMs: noted) }
             return Result(success: false, enacted: false, deliveredUnits: 0.0, failure: failure)
         }
+        let uncertain = wasUncertain
         let ended = account.finished(
             order, reportedUnits: delivered.reportedUnits, frames: delivered.frames, cancelPressed: delivered.cancelPressed,
             cancelAccepted: delivered.cancelled, completed: delivered.completed
@@ -148,12 +177,16 @@ public final class BolusCommand {
         if short {
             log.error("Apex: the pump delivered \(given) U of the \(units) U ordered")
             return Result(
-                success: false, enacted: true, deliveredUnits: given, failure: .bolusShort,
+                success: false, enacted: true, deliveredUnits: given,
+                failure: uncertain ? .deliveryUncertain : .bolusShort,
+                uncertain: uncertain,
                 cancelPressed: delivered.cancelPressed, cancelAccepted: delivered.cancelled, completed: delivered.completed
             )
         }
         return Result(
-            success: true, enacted: true, deliveredUnits: given, failure: nil,
+            success: !uncertain, enacted: true, deliveredUnits: given,
+            failure: uncertain ? .deliveryUncertain : nil,
+            uncertain: uncertain,
             cancelPressed: delivered.cancelPressed, cancelAccepted: delivered.cancelled, completed: delivered.completed
         )
     }

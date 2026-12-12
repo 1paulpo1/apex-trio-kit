@@ -26,6 +26,36 @@ final class ApexHostRowsTests: XCTestCase {
         XCTAssertEqual(dose.endDate.timeIntervalSince(dose.startDate), 100.2, accuracy: 0.001)
     }
 
+    func testAnUncertainEarlyRowIsNotAnAcceptance() {
+        let rows = rows()
+        var accepted = 0
+        rows.onBolusAccepted = { accepted += 1 }
+
+        rows.carry(
+            .earlyBolus(HostWrite.EarlyBolus(
+                tempId: 1, timestampMs: 0, amountUnits: 1.0, type: "NORMAL", uncertain: true
+            )),
+            serial: "12345678"
+        )
+
+        XCTAssertEqual(accepted, 0)
+    }
+
+    func testACertainEarlyRowIsAnAcceptance() {
+        let rows = rows()
+        var accepted = 0
+        rows.onBolusAccepted = { accepted += 1 }
+
+        rows.carry(
+            .earlyBolus(HostWrite.EarlyBolus(
+                tempId: 1, timestampMs: 0, amountUnits: 1.0, type: "NORMAL", uncertain: false
+            )),
+            serial: "12345678"
+        )
+
+        XCTAssertEqual(accepted, 1)
+    }
+
     func testTheEarlyRowUsesTheFastDurationWhenTheSourceSaysFast() throws {
         let dose = try earlyRow(slow: false)
         XCTAssertEqual(dose.endDate.timeIntervalSince(dose.startDate), 19.8, accuracy: 0.001)

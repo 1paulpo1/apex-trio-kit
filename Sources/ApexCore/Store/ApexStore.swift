@@ -44,6 +44,8 @@ public struct Action: Equatable, Codable {
     public var cancelAccepted: Bool
     /// The pump's completion frame came.
     public var completed: Bool
+    /// The pump never confirmed the bolus: it stays uncertain until reconciliation settles it.
+    public var uncertain: Bool
 
     public init(
         id: Int = 0,
@@ -55,7 +57,8 @@ public struct Action: Equatable, Codable {
         frames: Int = 0,
         cancelPressed: Bool = false,
         cancelAccepted: Bool = false,
-        completed: Bool = false
+        completed: Bool = false,
+        uncertain: Bool = false
     ) {
         self.id = id
         self.acceptedAtMs = acceptedAtMs
@@ -67,6 +70,28 @@ public struct Action: Equatable, Codable {
         self.cancelPressed = cancelPressed
         self.cancelAccepted = cancelAccepted
         self.completed = completed
+        self.uncertain = uncertain
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, acceptedAtMs, amount, type, journalTopSeq, seenUnits, frames
+        case cancelPressed, cancelAccepted, completed, uncertain
+    }
+
+    /// Old data has no `uncertain`: it decodes as certain.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        acceptedAtMs = try container.decode(Int.self, forKey: .acceptedAtMs)
+        amount = try container.decode(Double.self, forKey: .amount)
+        type = try container.decode(String.self, forKey: .type)
+        journalTopSeq = try container.decode(Int.self, forKey: .journalTopSeq)
+        seenUnits = try container.decodeIfPresent(Double.self, forKey: .seenUnits)
+        frames = try container.decode(Int.self, forKey: .frames)
+        cancelPressed = try container.decode(Bool.self, forKey: .cancelPressed)
+        cancelAccepted = try container.decode(Bool.self, forKey: .cancelAccepted)
+        completed = try container.decode(Bool.self, forKey: .completed)
+        uncertain = try container.decodeIfPresent(Bool.self, forKey: .uncertain) ?? false
     }
 
     /// The temporary number of the row written when the pump accepted the bolus: the moment it did.

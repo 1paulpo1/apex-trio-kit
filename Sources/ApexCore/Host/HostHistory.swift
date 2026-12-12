@@ -59,6 +59,7 @@ public enum ApexMessage: String, Equatable {
     case bolusFailed = "the bolus was not started"
     case bolusCancelled = "the bolus was cancelled before it was sent"
     case bolusShort = "the pump delivered less than ordered"
+    case deliveryUncertain = "the bolus may have been delivered, the pump did not confirm it"
     case bolusWithCarbs = "a bolus with carbs is not taken"
     case pumpNotTakingCommands = "the pump takes no command now"
     case noReconciliation = "the pump was not reconciled yet, no command goes before it"
