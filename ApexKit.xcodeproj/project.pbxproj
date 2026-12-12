@@ -116,6 +116,7 @@
 		DA649F4430C5C34A00CE4F43 /* ApexFinishedTbrTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649F2630C5C34A00CE4F43 /* ApexFinishedTbrTests.swift */; };
 		DA649F4530C5C34A00CE4F43 /* ApexBasalProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649F2330C5C34A00CE4F43 /* ApexBasalProfileTests.swift */; };
 		DA649F4630C5C34A00CE4F43 /* TestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649F3B30C5C34A00CE4F43 /* TestSupport.swift */; };
+		FA11B0010000000000000001 /* FrameBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA11F0010000000000000001 /* FrameBuilder.swift */; };
 		DA649F4730C5C34A00CE4F43 /* JournalPicturesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649F1D30C5C34A00CE4F43 /* JournalPicturesTests.swift */; };
 		DA649F4830C5C34A00CE4F43 /* ApexResponseParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649F2930C5C34A00CE4F43 /* ApexResponseParserTests.swift */; };
 		DA649F4930C5C34A00CE4F43 /* SmallRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649F3230C5C34A00CE4F43 /* SmallRulesTests.swift */; };
@@ -346,6 +347,7 @@
 		DA649F3830C5C34A00CE4F43 /* StatisticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatisticsTests.swift; sourceTree = "<group>"; };
 		DA649F3A30C5C34A00CE4F43 /* Fakes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fakes.swift; sourceTree = "<group>"; };
 		DA649F3B30C5C34A00CE4F43 /* TestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSupport.swift; sourceTree = "<group>"; };
+		FA11F0010000000000000001 /* FrameBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameBuilder.swift; sourceTree = "<group>"; };
 		DA649F3C30C5C34A00CE4F43 /* UtcClockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UtcClockTests.swift; sourceTree = "<group>"; };
 		E921E7D811B04CD595257DD3 /* LoopKitUI.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; lastKnownFileType = wrapper.framework; path = LoopKitUI.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -752,6 +754,7 @@
 			children = (
 				DA649F3A30C5C34A00CE4F43 /* Fakes.swift */,
 				DA649F3B30C5C34A00CE4F43 /* TestSupport.swift */,
+				FA11F0010000000000000001 /* FrameBuilder.swift */,
 				DA649F3C30C5C34A00CE4F43 /* UtcClockTests.swift */,
 			);
 			path = Support;
@@ -1142,6 +1145,7 @@
 				DA649F4430C5C34A00CE4F43 /* ApexFinishedTbrTests.swift in Sources */,
 				DA649F4530C5C34A00CE4F43 /* ApexBasalProfileTests.swift in Sources */,
 				DA649F4630C5C34A00CE4F43 /* TestSupport.swift in Sources */,
+				FA11B0010000000000000001 /* FrameBuilder.swift in Sources */,
 				DA649F4730C5C34A00CE4F43 /* JournalPicturesTests.swift in Sources */,
 				DA649F4830C5C34A00CE4F43 /* ApexResponseParserTests.swift in Sources */,
 				DA649F4930C5C34A00CE4F43 /* SmallRulesTests.swift in Sources */,
