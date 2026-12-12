@@ -86,8 +86,8 @@ extension ApexPumpManager: PumpManagerUI {
 /// The navigation of the Apex screens: the pairing for a new pump, the pump screen for a paired one.
 final class ApexUICoordinator: UINavigationController, PumpManagerOnboarding, CompletionNotifying {
 
-    var pumpManagerOnboardingDelegate: PumpManagerOnboardingDelegate?
-    var completionDelegate: CompletionDelegate?
+    weak var pumpManagerOnboardingDelegate: PumpManagerOnboardingDelegate?
+    weak var completionDelegate: CompletionDelegate?
 
     private let pumpManager: ApexPumpManager
     private let insulinTypes: [InsulinType]

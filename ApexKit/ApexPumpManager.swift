@@ -302,8 +302,16 @@ public final class ApexPumpManager: DeviceManager {
         if events.isEmpty { return }
         lock.lock()
         let noDelegate = pumpDelegate.delegate == nil
-        if noDelegate { waitingEvents.append(contentsOf: events) }
+        var dropped = 0
+        if noDelegate {
+            waitingEvents.append(contentsOf: events)
+            if waitingEvents.count > ApexManagerState.rowsKept {
+                dropped = waitingEvents.count - ApexManagerState.rowsKept
+                waitingEvents.removeFirst(dropped)
+            }
+        }
         lock.unlock()
+        if dropped > 0 { log.error("Apex: dropped \(dropped) pump events while no delegate was set") }
         if noDelegate { return }
         let sync = lastSync
         pumpDelegate.notify { [weak self] delegate in

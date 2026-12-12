@@ -35,7 +35,7 @@ struct ApexUncertaintyView: View {
 }
 
 final class ApexUncertaintyCoordinator: UINavigationController, CompletionNotifying {
-    var completionDelegate: CompletionDelegate?
+    weak var completionDelegate: CompletionDelegate?
     init(pumpManager: ApexPumpManager) {
         super.init(navigationBarClass: UINavigationBar.self, toolbarClass: UIToolbar.self)
         let model = ApexUncertaintyModel(pumpManager)

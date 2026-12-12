@@ -1,3 +1,5 @@
+import Foundation
+import LoopKit
 import XCTest
 import ApexCore
 @testable import ApexKit
@@ -141,5 +143,61 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertFalse(manager.settings.state.onboarded)
         XCTAssertFalse(manager.settings.state.limitsKnown)
         XCTAssertFalse(manager.settings.state.accountOpen)
+    }
+
+    @MainActor
+    func testWaitingEventsAreCappedAtTheKeptRows() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        // No delegate set: events wait. Emit more than the cap through the rows' emit path.
+        let total = ApexManagerState.rowsKept + 50
+        for index in 0..<total {
+            let event = NewPumpEvent(date: Date(timeIntervalSince1970: Double(index)), dose: nil, raw: Data("\(index)".utf8), title: "t", type: .bolus)
+            manager.rows.emit?([event])
+        }
+
+        XCTAssertEqual(manager.waitingEvents.count, ApexManagerState.rowsKept)
+        XCTAssertEqual(manager.waitingEvents.first?.raw, Data("50".utf8)) // the newest events are kept
+        XCTAssertEqual(manager.waitingEvents.last?.raw, Data("\(total - 1)".utf8))
+        XCTAssertTrue(manager.log.lines.contains { $0.contains("pump events while no delegate was set") })
+
+        let fake = RecordingPumpManagerDelegate()
+        let flushed = expectation(description: "waiting events flushed")
+        fake.onEvents = { flushed.fulfill() }
+        manager.pumpManagerDelegate = fake
+        waitForExpectations(timeout: 5)
+
+        XCTAssertEqual(fake.receivedEvents.count, ApexManagerState.rowsKept)
+        XCTAssertEqual(fake.receivedEvents.first?.raw, Data("50".utf8))
+        XCTAssertEqual(fake.receivedEvents.last?.raw, Data("\(total - 1)".utf8))
+        XCTAssertEqual(manager.waitingEvents.count, 0)
+    }
+
+    @MainActor
+    func testUICoordinatorDelegatesAreWeak() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        let coordinator = ApexUICoordinator(pumpManager: manager, setup: nil, insulinTypes: [])
+
+        var mock: CoordinatorDelegateMock? = CoordinatorDelegateMock()
+        coordinator.pumpManagerOnboardingDelegate = mock
+        coordinator.completionDelegate = mock
+        XCTAssertNotNil(coordinator.pumpManagerOnboardingDelegate)
+        XCTAssertNotNil(coordinator.completionDelegate)
+
+        mock = nil
+        XCTAssertNil(coordinator.pumpManagerOnboardingDelegate)
+        XCTAssertNil(coordinator.completionDelegate)
+    }
+
+    @MainActor
+    func testUncertaintyCoordinatorCompletionDelegateIsWeak() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        let coordinator = ApexUncertaintyCoordinator(pumpManager: manager)
+
+        var mock: CoordinatorDelegateMock? = CoordinatorDelegateMock()
+        coordinator.completionDelegate = mock
+        XCTAssertNotNil(coordinator.completionDelegate)
+
+        mock = nil
+        XCTAssertNil(coordinator.completionDelegate)
     }
 }
