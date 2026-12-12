@@ -46,6 +46,8 @@ final class ApexPumpScreenModel: ObservableObject {
         read()
     }
 
+    deinit { timer?.invalidate() }
+
     func open() {
         openCount += 1
         read()

@@ -142,6 +142,20 @@ public final class ApexPumpManager: DeviceManager {
         refreshStatus()
     }
 
+    /// Tear down what `startDriver` set up: the watch stops and the link goes, and nothing asks for
+    /// the pump again. Idempotent, and local only: no delegate or driver work runs from here, so it
+    /// is safe from `deinit`.
+    func teardown() {
+        lock.lock()
+        let timer = watch
+        watch = nil
+        lock.unlock()
+        timer?.cancel()
+        link.teardown()
+    }
+
+    deinit { teardown() }
+
     /// The pump is let go for good, in an order nothing can undo: the alarms are cleared with the
     /// sync that issues them, the watch and the link go before the state is emptied, the passwords
     /// are deleted while the serial they belong to is still the current one, and the store forgets
@@ -157,9 +171,7 @@ public final class ApexPumpManager: DeviceManager {
             }
             clearPumpAlarmsOnQueue()
         }
-        watch?.cancel()
-        watch = nil
-        link.release("pump removed")
+        teardown()
         settings.deletePasswords()
         settings.update { state in
             state.onboarded = false

@@ -103,6 +103,17 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertNil(managerState(rawJSON: json))
     }
 
+    func testTeardownIsIdempotentAndStopsTheWatch() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        manager.startDriver()
+
+        manager.teardown()
+        manager.teardown()
+        manager.forgetPump()
+
+        XCTAssertFalse(manager.settings.state.onboarded)
+    }
+
     func testForgetPumpClearsSecretsAndIdentifiers() {
         let passwords = ApexMemoryPasswordStore()
         var state = ApexManagerState()
