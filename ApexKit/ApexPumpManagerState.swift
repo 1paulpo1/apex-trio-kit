@@ -401,23 +401,23 @@ final class ApexManagerLog: ApexLog {
     }
 
     func debug(_ message: String) {
-        system.debug("\(message, privacy: .public)")
+        system.debug("\(message, privacy: .private)")
         keep("D", message)
     }
 
     func info(_ message: String) {
-        system.info("\(message, privacy: .public)")
+        system.info("\(message, privacy: .private)")
         keep("I", message)
     }
 
     func warn(_ message: String) {
-        system.warning("\(message, privacy: .public)")
+        system.warning("\(message, privacy: .private)")
         keep("W", message)
         onProblem?(message)
     }
 
     func error(_ message: String) {
-        system.error("\(message, privacy: .public)")
+        system.error("\(message, privacy: .private)")
         keep("E", message)
         onProblem?(message)
     }

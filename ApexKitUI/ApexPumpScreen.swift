@@ -747,12 +747,19 @@ struct ApexLogView: View {
     @State private var text = ""
 
     var body: some View {
-        ScrollView {
-            Text(text)
-                .font(.system(size: 10, design: .monospaced))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
-                .textSelection(.enabled)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("This log contains the pump serial and dose history. Share it only with someone you trust.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+            ScrollView {
+                Text(text)
+                    .font(.system(size: 10, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .textSelection(.enabled)
+            }
         }
         .navigationTitle("Driver log")
         .toolbar {
