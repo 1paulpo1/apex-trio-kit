@@ -191,17 +191,17 @@ public final class LinkSetup {
     @Atomic private var versionUnreadTold = false
 
     /// What a new link needs: the heartbeat period, the version once, and the first reconciliation since the app
-    /// started, see `HeartbeatTick.startIfNeeded`. True when the pump answered. A pump whose protocol is older
-    /// than the driver works with gives no daily statistics: nothing is reconciled, it takes no command, and the
-    /// user is told, see `ApexPumpState.unsupported`.
+    /// started, see `HeartbeatTick.startIfNeeded`. True when the pump answered. A pump whose protocol is
+    /// outside the driver's supported protocols 4.10 to 4.12 gives no daily statistics: nothing is reconciled,
+    /// it takes no command, and the user is told, see `ApexPumpState.unsupported`.
     @discardableResult
     public func run() -> Bool {
         if !manager.linked { return false }
         manager.ensureHeartbeatPeriod()
         if pumpState.version == nil { versionRead(manager.readVersion() != nil) }
         if let version = pumpState.version, !version.supported {
-            log.error("Apex: the pump's protocol \(version.protocolText) is older than the driver works with: it gives no daily statistics, nothing is reconciled and no command is sent")
-            notifier.post(.unsupportedPump, detail: "the pump's protocol \(version.protocolText) is older than the driver works with", urgent: true)
+            log.error("Apex: the pump's protocol \(version.protocolText) is outside the driver's supported protocols 4.10 to 4.12: it gives no daily statistics, nothing is reconciled and no command is sent")
+            notifier.post(.unsupportedPump, detail: "the pump's protocol \(version.protocolText) is outside the driver's supported protocols 4.10 to 4.12", urgent: true)
             return false
         }
         _ = heartbeatTick.startIfNeeded()

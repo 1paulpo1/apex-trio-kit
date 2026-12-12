@@ -53,10 +53,13 @@ final class ApexVersionTests: XCTestCase {
 
     // All the driver takes from the version is the protocol: whether it works with the pump, and where the battery comes from.
 
-    func testTheDriverWorksFromProtocol410On() {
+    func testTheDriverWorksFrom410Through412() {
         XCTAssertTrue(versionOf(4, 10).supported)
+        XCTAssertTrue(versionOf(4, 11).supported)
         XCTAssertTrue(versionOf(4, 12).supported)
         XCTAssertFalse(versionOf(4, 9).supported)
+        XCTAssertFalse(versionOf(4, 13).supported)
+        XCTAssertFalse(versionOf(5, 0).supported)
         XCTAssertFalse(versionOf(3, 20).supported)
     }
 
