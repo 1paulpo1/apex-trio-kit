@@ -12,6 +12,7 @@
 		159A52A620A9788D7DC29DEF /* ApexCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E0D30C5C26700CE4F43 /* ApexCore.framework */; };
 		1F255FC1E643ACAD5CE29200 /* TbrCommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 314F9B824B79978698D55243 /* TbrCommandTests.swift */; };
 		27E025DD807AD774928E196A /* ApexBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E2930C5C27A00CE4F43 /* ApexBluetooth.framework */; };
+		B7A5C0DE5EEDF00154000001 /* ApexBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E2930C5C27A00CE4F43 /* ApexBluetooth.framework */; };
 		29E75C9A89F3C0DAEF1226C4 /* Resources in Resources */ = {isa = PBXBuildFile; fileRef = 41A7CFADBDC60A584DCF7BF0 /* Resources */; };
 		31DEBC0AACE4B8E4C2ACC29F /* ApexCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E0D30C5C26700CE4F43 /* ApexCore.framework */; };
 		39E9635A4744E995A2140854 /* ApexPumpManager+Pairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DA8C289599EBDD17654134C /* ApexPumpManager+Pairing.swift */; };
@@ -177,6 +178,13 @@
 			remoteInfo = ApexKit;
 		};
 		6052E61B6E18E5CDAFEDE88C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DA649DE530C5C22100CE4F43 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DA649E2830C5C27A00CE4F43;
+			remoteInfo = ApexBluetooth;
+		};
+		B7A5C0DE5EEDF00154000002 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = DA649DE530C5C22100CE4F43 /* Project object */;
 			proxyType = 1;
@@ -415,6 +423,7 @@
 			isa = PBXFrameworksBuildPhase;
 			files = (
 				31DEBC0AACE4B8E4C2ACC29F /* ApexCore.framework in Frameworks */,
+				B7A5C0DE5EEDF00154000001 /* ApexBluetooth.framework in Frameworks */,
 			);
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -970,6 +979,7 @@
 			);
 			dependencies = (
 				8F17CA1BF09177E28AC2BB93 /* PBXTargetDependency */,
+				B7A5C0DE5EEDF00154000003 /* PBXTargetDependency */,
 			);
 			name = ApexCoreTests;
 			productName = ApexCoreTests;
@@ -1275,6 +1285,12 @@
 			name = ApexBluetooth;
 			target = DA649E2830C5C27A00CE4F43 /* ApexBluetooth */;
 			targetProxy = 6052E61B6E18E5CDAFEDE88C /* PBXContainerItemProxy */;
+		};
+		B7A5C0DE5EEDF00154000003 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ApexBluetooth;
+			target = DA649E2830C5C27A00CE4F43 /* ApexBluetooth */;
+			targetProxy = B7A5C0DE5EEDF00154000002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 

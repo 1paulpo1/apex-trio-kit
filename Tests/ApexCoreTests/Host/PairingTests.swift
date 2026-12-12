@@ -1,4 +1,5 @@
 import XCTest
+@testable import ApexBluetooth
 @testable import ApexCore
 
 final class PairingTests: XCTestCase {
@@ -13,6 +14,10 @@ final class PairingTests: XCTestCase {
         )
         driver.pumpState.serialNumber = "12345678"
         return driver
+    }
+
+    func testTheScannerFiltersByTheNotifyService() {
+        XCTAssertEqual(ApexScanner.scanServices, [GattAttributes.serviceNotify])
     }
 
     func testAPairingRefusalIsReportedThroughTheCompletion() {

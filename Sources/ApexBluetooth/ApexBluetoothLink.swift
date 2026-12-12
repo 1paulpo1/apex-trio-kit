@@ -489,6 +489,13 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
             end("characteristics missing", .letGo, attempt)
             return
         }
+        // A password is set but the pump offers no way to present it: the attempt ends here, with the
+        // password unsent. With none set, 000000, the authorisation service is not needed.
+        if preferences.btPassword != ApexBtPassword.none && (attempt.authNotify == nil || attempt.authWrite == nil) {
+            log.error("Apex: the pump offers no Bluetooth password service, not presenting the password")
+            end("auth service missing", .letGo, attempt)
+            return
+        }
         // A password is set: it goes first, the pump refuses the data subscription until it has it. With none set,
         // 000000, the authorisation service is not touched.
         if let authNotify = attempt.authNotify, attempt.authWrite != nil, preferences.btPassword != ApexBtPassword.none {
@@ -496,7 +503,7 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
             peripheral.setNotifyValue(true, for: authNotify)
             return
         }
-        // No password set, or no authorisation service: the data subscription at once. A pump that has a
+        // No password set: the data subscription at once. A pump that has a
         // password after all refuses it, and the user is told.
         guard advance(attempt, from: .authorising, to: .subscribing) else { return }
         trace.event(.ble, attempt.authNotify != nil ? "auth_skipped" : "auth_absent")
@@ -622,6 +629,9 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
         public let address: String
     }
 
+    /// The services a scan looks for: only a peripheral offering the notify service is looked for.
+    public static let scanServices: [CBUUID] = [GattAttributes.serviceNotify]
+
     private let queue = DispatchQueue(label: "apex.bluetooth.scan")
     private var central: CBCentralManager?
     private var onFound: ((Found) -> Void)?
@@ -654,7 +664,7 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
 
     private func scanIfOn() {
         guard scanning, let central, central.state == .poweredOn else { return }
-        central.scanForPeripherals(withServices: nil, options: nil)
+        central.scanForPeripherals(withServices: Self.scanServices, options: nil)
     }
 
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
