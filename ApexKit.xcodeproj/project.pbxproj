@@ -27,6 +27,7 @@
 		B982B4D78D639DDE329789E8 /* ApexBluetooth.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E2930C5C27A00CE4F43 /* ApexBluetooth.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		BC5C7CE78F4A2432ED5757D2 /* ApexKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = DA649DEE30C5C22100CE4F43 /* ApexKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		C18D452DE143E5DCF4580F25 /* LoopKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 67B43BB252494D065328D23C /* LoopKit.framework */; };
+		D603839534813954E833D883 /* ApexManagerStateEncodingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D543AFAA6B4A308C9448FA89 /* ApexManagerStateEncodingTests.swift */; };
 		D9A08574663576D49D810F08 /* ApexCommandPort.swift in Sources */ = {isa = PBXBuildFile; fileRef = B86583594796D57108F19B0C /* ApexCommandPort.swift */; };
 		DA649E7130C5C31C00CE4F43 /* ApexPumpManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649E6A30C5C31C00CE4F43 /* ApexPumpManager.swift */; };
 		DA649E7230C5C31C00CE4F43 /* ApexPumpScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649E6E30C5C31C00CE4F43 /* ApexPumpScreen.swift */; };
@@ -233,6 +234,7 @@
 		B02491220EB174716140CC11 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B86583594796D57108F19B0C /* ApexCommandPort.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexCommandPort.swift; sourceTree = "<group>"; };
 		BA9773E18AC2FB18944F5CBE /* ApexKitTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ApexKitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D543AFAA6B4A308C9448FA89 /* ApexManagerStateEncodingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexManagerStateEncodingTests.swift; sourceTree = "<group>"; };
 		DA649DEE30C5C22100CE4F43 /* ApexKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = ApexKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA649E0D30C5C26700CE4F43 /* ApexCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = ApexCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA649E2930C5C27A00CE4F43 /* ApexBluetooth.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = ApexBluetooth.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -777,6 +779,7 @@
 				63F202A5DC0F0A93BEA87143 /* ApexKitTestSupport.swift */,
 				A3F11D3B43116F9DA8FDADE5 /* ApexManagerStateTests.swift */,
 				0B8818084CA87761C475A98C /* ApexStoreFileTests.swift */,
+				D543AFAA6B4A308C9448FA89 /* ApexManagerStateEncodingTests.swift */,
 			);
 			name = ApexKitTests;
 			path = ApexKitTests;
@@ -1020,6 +1023,7 @@
 				0B259DEE53107C3A10B3660F /* ApexKitTestSupport.swift in Sources */,
 				97696343F686C8BE59B93AE5 /* ApexManagerStateTests.swift in Sources */,
 				E78C472554C7BCB27867F925 /* ApexStoreFileTests.swift in Sources */,
+				D603839534813954E833D883 /* ApexManagerStateEncodingTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -2,6 +2,8 @@ import ApexCore
 import Foundation
 import os
 
+private let apexStateLogger = os.Logger(subsystem: "apex.kit", category: "state")
+
 /// What the Apex pump manager keeps of itself in the app: the pump paired, what the user chose, and a
 /// short ledger of the rows it handed to the app. It is saved by the app as the manager's raw state.
 struct ApexManagerState: Codable, Equatable {
@@ -140,8 +142,40 @@ struct ApexManagerState: Codable, Equatable {
     }
 
     var rawState: [String: Any] {
-        guard let data = try? JSONEncoder().encode(self), let text = String(data: data, encoding: .utf8) else { return [:] }
-        return ["state": text]
+        let safe = sanitizedForStorage()
+        do {
+            let data = try JSONEncoder().encode(safe)
+            guard let text = String(data: data, encoding: .utf8) else {
+                apexStateLogger.error("Apex: the manager state encoded to non-UTF-8 data")
+                return ["state": #"{"schemaVersion":1}"#]
+            }
+            return ["state": text]
+        } catch {
+            apexStateLogger.error("Apex: the manager state did not encode, \(error.localizedDescription)")
+            return ["state": #"{"schemaVersion":1}"#]
+        }
+    }
+
+    /// The state with every non-finite value replaced by zero, so that JSON encoding cannot fail and
+    /// a corrupt value cannot take the whole state with it.
+    func sanitizedForStorage() -> ApexManagerState {
+        var copy = self
+        copy.maxBolusUnits = Self.finite(maxBolusUnits)
+        copy.maxBasalRate = Self.finite(maxBasalRate)
+        copy.rows = rows.map { row in
+            var row = row
+            row.units = Self.finite(row.units)
+            return row
+        }
+        if var tbr = copy.runningTbr {
+            tbr.rate = Self.finite(tbr.rate)
+            copy.runningTbr = tbr
+        }
+        return copy
+    }
+
+    private static func finite(_ value: Double) -> Double {
+        value.isFinite ? value : 0
     }
 }
 
