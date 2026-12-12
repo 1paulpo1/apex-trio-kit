@@ -94,9 +94,11 @@ struct ApexPairingView: View {
                 TextField("Serial number", text: $model.serial)
                     .keyboardType(.numberPad)
                     .disabled(model.busy)
-                TextField("Bluetooth password", text: $model.password)
+                    .privacySensitive()
+                SecureField("Bluetooth password", text: $model.password)
                     .keyboardType(.numberPad)
                     .disabled(model.busy)
+                    .privacySensitive()
                 if model.password == ApexBtPassword.none {
                     Text("This pump will have no Bluetooth password protection. Anyone nearby who knows the serial can connect.")
                     Toggle("This pump has no Bluetooth password", isOn: $model.acknowledgeNoPassword)

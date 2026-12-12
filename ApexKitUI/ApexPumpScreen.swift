@@ -310,8 +310,8 @@ struct ApexPumpScreen: View {
 
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 16) {
                 GridRow(alignment: .top) {
-                    statusBlock("Delivery", model.deliveryText)
-                    statusBlock("Reservoir", model.reservoirText)
+                    statusBlock("Delivery", model.deliveryText, sensitive: true)
+                    statusBlock("Reservoir", model.reservoirText, sensitive: true)
                 }
                 GridRow(alignment: .top) {
                     statusBlock("Battery", model.batteryText)
@@ -341,7 +341,7 @@ struct ApexPumpScreen: View {
         .padding(16)
     }
 
-    private func statusBlock(_ title: String, _ value: String) -> some View {
+    private func statusBlock(_ title: String, _ value: String, sensitive: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.subheadline)
@@ -353,6 +353,7 @@ struct ApexPumpScreen: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
+                .privacySensitive(sensitive)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -695,6 +696,7 @@ private struct ApexLineRow: View {
             Text(line.value)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.trailing)
+                .privacySensitive()
         }
     }
 }

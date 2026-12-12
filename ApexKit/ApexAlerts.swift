@@ -86,9 +86,12 @@ final class ApexAlerts: ApexNotifier {
     }
 
     private func show(_ name: String, title: String, body: String, urgent: Bool) {
-        let content = LoopKit.Alert.Content(title: title, body: body, acknowledgeActionButtonLabel: "OK")
+        let foreground = LoopKit.Alert.Content(title: title, body: body, acknowledgeActionButtonLabel: "OK")
+        // The lock screen shows the background content to anyone holding the phone, so it stays neutral:
+        // no dose, rate or time from the detailed body above may reach it.
+        let background = LoopKit.Alert.Content(title: title, body: "Tap to open Apex.", acknowledgeActionButtonLabel: "OK")
         issue?(LoopKit.Alert(
-            identifier: Self.identifier(name), foregroundContent: content, backgroundContent: content, trigger: .immediate,
+            identifier: Self.identifier(name), foregroundContent: foreground, backgroundContent: background, trigger: .immediate,
             interruptionLevel: urgent ? .critical : .timeSensitive
         ))
     }
