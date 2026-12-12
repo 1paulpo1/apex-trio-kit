@@ -46,6 +46,8 @@ final class ApexPumpScreenModel: ObservableObject {
         read()
     }
 
+    deinit { timer?.invalidate() }
+
     func open() {
         openCount += 1
         read()
@@ -197,6 +199,26 @@ final class ApexPumpScreenModel: ObservableObject {
         }
     }
 
+    /// Give the pump a new random Bluetooth password: the driver stores the new one, so it is never
+    /// shown. Success is the short message, failure the same through `actionError`.
+    func changePassword() {
+        busy = true
+        message = "Changing the pump password."
+        pumpManager.changePumpPassword { [weak self] failure in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.busy = false
+                if let failure {
+                    self.message = failure
+                    self.actionError = failure
+                } else {
+                    self.message = "The pump has a new Bluetooth password."
+                }
+                self.read()
+            }
+        }
+    }
+
     private static func time(_ ms: Int) -> String {
         if ms <= 0 { return "never" }
         return DateFormatter.localizedString(from: ApexHostRows.date(ms), dateStyle: .none, timeStyle: .medium)
@@ -218,6 +240,7 @@ struct ApexPumpScreen: View {
     @State private var askRemove = false
     @State private var askSuspend = false
     @State private var askResume = false
+    @State private var askChangePassword = false
 
     var body: some View {
         Form {
@@ -233,6 +256,18 @@ struct ApexPumpScreen: View {
             Section(
                 header: Text("Danger zone")
             ) {
+                Button { askChangePassword = true } label: {
+                    Text("Change pump password")
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(model.busy || model.actionBusy || model.settingsBusy)
+                .alert("Change the pump password?", isPresented: $askChangePassword) {
+                    Button("Change password") { model.changePassword() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("The pump will get a new random Bluetooth password and the old one will stop working. The app stores the new password.")
+                }
+                if model.busy { ProgressView() }
                 Button(role: .destructive) { askRemove = true }
                 label: {
                     Text(String(
@@ -275,8 +310,8 @@ struct ApexPumpScreen: View {
 
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 16) {
                 GridRow(alignment: .top) {
-                    statusBlock("Delivery", model.deliveryText)
-                    statusBlock("Reservoir", model.reservoirText)
+                    statusBlock("Delivery", model.deliveryText, sensitive: true)
+                    statusBlock("Reservoir", model.reservoirText, sensitive: true)
                 }
                 GridRow(alignment: .top) {
                     statusBlock("Battery", model.batteryText)
@@ -306,7 +341,7 @@ struct ApexPumpScreen: View {
         .padding(16)
     }
 
-    private func statusBlock(_ title: String, _ value: String) -> some View {
+    private func statusBlock(_ title: String, _ value: String, sensitive: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.subheadline)
@@ -318,6 +353,7 @@ struct ApexPumpScreen: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
+                .privacySensitive(sensitive)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -660,6 +696,7 @@ private struct ApexLineRow: View {
             Text(line.value)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.trailing)
+                .privacySensitive()
         }
     }
 }
@@ -712,12 +749,19 @@ struct ApexLogView: View {
     @State private var text = ""
 
     var body: some View {
-        ScrollView {
-            Text(text)
-                .font(.system(size: 10, design: .monospaced))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
-                .textSelection(.enabled)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("This log contains the pump serial and dose history. Share it only with someone you trust.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+            ScrollView {
+                Text(text)
+                    .font(.system(size: 10, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .textSelection(.enabled)
+            }
         }
         .navigationTitle("Driver log")
         .toolbar {

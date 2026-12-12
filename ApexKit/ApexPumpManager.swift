@@ -37,6 +37,9 @@ public final class ApexPumpManager: DeviceManager {
     var bolusPhase = BolusPhase.none
     var bolusStarted: ((PumpManagerError?) -> Void)?
     var pendingCancel: ((PumpManagerResult<DoseEntry?>) -> Void)?
+    var pairingGeneration = 0
+    var pairingSnapshot: PairingSnapshot?
+    var pairingDone: ((String?) -> Void)?
     var bolusProgress: ApexBolusProgress?
     var mustProvideBLEHeartbeat = false
     private var lastStatus: PumpManagerStatus?
@@ -45,12 +48,12 @@ public final class ApexPumpManager: DeviceManager {
     private var lastReservoir = -1.0
     private var activePumpAlarmCodes: Set<Int> = []
     private var lastSuspended: Bool?
-    private var waitingEvents: [NewPumpEvent] = []
+    var waitingEvents: [NewPumpEvent] = []
     private var started = false
     private var watch: DispatchSourceTimer?
 
-    init(state: ApexManagerState) {
-        settings = ApexManagerSettings(state)
+    init(state: ApexManagerState, passwords: ApexPasswordStore = ApexKeychainPasswordStore()) {
+        settings = ApexManagerSettings(state, passwords: passwords)
         activePumpAlarmCodes = Set(state.activePumpAlarmCodes ?? [])
         let time = SystemTime()
         store = ApexStoreFile.open(log)
@@ -131,7 +134,7 @@ public final class ApexPumpManager: DeviceManager {
     /// Whether a pump is paired and its password given: only then is the pump asked for anything.
     var ready: Bool {
         let state = settings.state
-        return state.onboarded && ApexFrame.isValidSerial(state.serialNumber) && ApexBtPassword.isValid(state.btPassword)
+        return state.onboarded && ApexFrame.isValidSerial(state.serialNumber) && ApexBtPassword.isValid(settings.btPassword)
     }
 
     /// Looked at twice a minute, and when the app asks for fresh pump data.
@@ -142,8 +145,29 @@ public final class ApexPumpManager: DeviceManager {
         refreshStatus()
     }
 
-    /// The pump is let go for good: the link is dropped and what the driver kept of the pump is forgotten.
+    /// Tear down what `startDriver` set up: the watch stops and the link goes, and nothing asks for
+    /// the pump again. Idempotent, and local only: no delegate or driver work runs from here, so it
+    /// is safe from `deinit`.
+    func teardown() {
+        lock.lock()
+        pairingGeneration += 1
+        pairingSnapshot = nil
+        pairingDone = nil
+        let timer = watch
+        watch = nil
+        lock.unlock()
+        timer?.cancel()
+        link.teardown()
+    }
+
+    deinit { teardown() }
+
+    /// The pump is let go for good, in an order nothing can undo: the alarms are cleared with the
+    /// sync that issues them, the watch and the link go before the state is emptied, the passwords
+    /// are deleted while the serial they belong to is still the current one, and the store forgets
+    /// the pump last, so a write already under way lands nowhere and cannot resurrect it.
     func forgetPump() {
+        let serial = settings.state.serialNumber
         alarmQueue.sync {
             settings.update { state in
                 state.onboarded = false
@@ -153,10 +177,23 @@ public final class ApexPumpManager: DeviceManager {
             }
             clearPumpAlarmsOnQueue()
         }
-        watch?.cancel()
-        watch = nil
-        link.release("pump removed")
-        store.forgetPump(settings.state.serialNumber)
+        teardown()
+        settings.deletePasswords()
+        settings.update { state in
+            state.onboarded = false
+            state.activePumpAlarmCodes = []
+            state.rows = []
+            state.runningTbr = nil
+            state.serialNumber = ""
+            state.pumpAddress = ""
+            state.insulinType = nil
+            state.maxBolusUnits = 0.0
+            state.maxBasalRate = 0.0
+            state.limitsKnown = false
+            state.accountOpen = false
+        }
+        driver.pumpState.reset()
+        store.forgetPump(serial)
         lock.lock()
         lastSuspended = nil
         lock.unlock()
@@ -268,8 +305,16 @@ public final class ApexPumpManager: DeviceManager {
         if events.isEmpty { return }
         lock.lock()
         let noDelegate = pumpDelegate.delegate == nil
-        if noDelegate { waitingEvents.append(contentsOf: events) }
+        var dropped = 0
+        if noDelegate {
+            waitingEvents.append(contentsOf: events)
+            if waitingEvents.count > ApexManagerState.rowsKept {
+                dropped = waitingEvents.count - ApexManagerState.rowsKept
+                waitingEvents.removeFirst(dropped)
+            }
+        }
         lock.unlock()
+        if dropped > 0 { log.error("Apex: dropped \(dropped) pump events while no delegate was set") }
         if noDelegate { return }
         let sync = lastSync
         pumpDelegate.notify { [weak self] delegate in

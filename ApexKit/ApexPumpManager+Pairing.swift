@@ -2,36 +2,149 @@ import Foundation
 import LoopKit
 
 extension ApexPumpManager {
+
+    /// What pairing puts back when the pump does not answer or the attempt is cancelled: the settings
+    /// values as they were, the passwords read through their getters, and how many pump events were
+    /// already waiting for a delegate.
+    struct PairingSnapshot {
+        var address: String
+        var serial: String
+        var attemptedSerial: String
+        var insulinType: Int?
+        var registeredAtMs: Int
+        var onboarded: Bool
+        var btPassword: String
+        var btPasswordAlternate: String
+        var waitingCount: Int
+    }
+
     // Pairing
 
-    /// Pair the pump found at `address`: the link is asked for and the status read once. `done` gets nil
-    /// when the pump answered, else why it did not; it is called on the main queue.
+    /// Pair the pump found at `address`, as a transaction: the values a pairing writes are kept only
+    /// when the pump answers, cancelled or unanswered ones are rolled back to the snapshot.
+    /// `done` gets nil when the pump answered, else why it did not; it is called on the main queue
+    /// (from `cancelPairing`, on the caller's queue), exactly once.
     func pair(address: String, serial: String, password: String, insulin: InsulinType?, done: @escaping (String?) -> Void) {
+        lock.lock()
+        let state = settings.state
+        let snapshot = PairingSnapshot(
+            address: state.pumpAddress,
+            serial: state.serialNumber,
+            attemptedSerial: serial,
+            insulinType: state.insulinType,
+            registeredAtMs: state.pumpRegisteredAtMs,
+            onboarded: state.onboarded,
+            btPassword: settings.btPassword,
+            btPasswordAlternate: settings.btPasswordAlternate,
+            waitingCount: waitingEvents.count
+        )
+        pairingGeneration += 1
+        let generation = pairingGeneration
+        pairingSnapshot = snapshot
+        pairingDone = done
+        lock.unlock()
+
         settings.update { state in
             state.pumpAddress = address
             state.serialNumber = serial
-            state.btPassword = password
-            state.btPasswordAlternate = ""
             state.insulinType = insulin?.rawValue
             state.pumpRegisteredAtMs = ApexHostRows.nowMs()
+            // Cleared here so an interim save cannot carry the previous pump's pending password
+            // under the attempted serial; the setters below re-establish the attempted values.
+            state.btPassword = ""
+            state.btPasswordAlternate = ""
         }
+        settings.btPassword = password
+        settings.btPasswordAlternate = ""
         driver.pumpState.serialNumber = serial
-        var refused = false
-        link.onPasswordRefused = { refused = true }
         link.connect("pairing")
-        driver.pair { [weak self] answered in
+        driver.pair { [weak self] answered, refused in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.link.onPasswordRefused = nil
+                self.lock.lock()
+                guard self.pairingGeneration == generation, let snapshot = self.pairingSnapshot, let done = self.pairingDone else {
+                    self.lock.unlock()
+                    return
+                }
+                self.pairingSnapshot = nil
+                self.pairingDone = nil
+                self.lock.unlock()
                 if answered {
+                    self.store.activatePump(serial)
                     self.settings.update { $0.onboarded = true }
                     self.startDriver()
                     done(nil)
                 } else {
+                    self.rollbackPairing(snapshot)
                     self.link.release("pairing failed")
                     done(refused ? "The pump refused the password." : "The pump did not answer. Check the serial number and keep the pump near the phone.")
                 }
             }
+        }
+    }
+
+    /// Cancel a pairing in progress: the snapshot is put back and `done` is answered once with the
+    /// cancellation. With no pairing in progress, or after it already settled, this does nothing.
+    func cancelPairing() {
+        lock.lock()
+        guard let snapshot = pairingSnapshot, let done = pairingDone else {
+            lock.unlock()
+            return
+        }
+        pairingGeneration += 1
+        pairingSnapshot = nil
+        pairingDone = nil
+        lock.unlock()
+        // The waiting driver turn may run for a long while yet: pairing mode goes off now, so a
+        // refusal of the restored pump is not read as this cancelled pairing's.
+        driver.endPairing()
+        link.release("pairing cancelled")
+        rollbackPairing(snapshot)
+        done("Pairing was cancelled.")
+    }
+
+    /// Give the pump a new random Bluetooth password, in its turn: the driver stores both readings the
+    /// pump may hold before the link the pump drops comes back, so the new password needs no showing.
+    /// `completion` gets nil when the pump took the change, else why it did not.
+    func changePumpPassword(completion: @escaping (String?) -> Void) {
+        driver.changeBtPassword { outcome, _ in
+            completion(outcome.failure)
+        }
+    }
+
+    /// Put the snapshot back. The attempted pump's passwords go while its serial is still the current
+    /// one, so no password for a pump that was not paired is left behind; the snapshot's are then
+    /// written back through their setters, so the store follows.
+    private func rollbackPairing(_ snapshot: PairingSnapshot) {
+        settings.deletePasswords()
+        settings.update { state in
+            state.pumpAddress = snapshot.address
+            state.serialNumber = snapshot.serial
+            state.insulinType = snapshot.insulinType
+            state.pumpRegisteredAtMs = snapshot.registeredAtMs
+            state.onboarded = snapshot.onboarded
+        }
+        if settings.btPassword != snapshot.btPassword {
+            settings.btPassword = snapshot.btPassword
+        }
+        if settings.btPasswordAlternate != snapshot.btPasswordAlternate {
+            settings.btPasswordAlternate = snapshot.btPasswordAlternate
+        }
+        if snapshot.serial.isEmpty {
+            driver.pumpState.reset()
+        } else {
+            driver.pumpState.serialNumber = snapshot.serial
+        }
+        lock.lock()
+        if waitingEvents.count > snapshot.waitingCount {
+            waitingEvents.removeLast(waitingEvents.count - snapshot.waitingCount)
+        }
+        lock.unlock()
+        // Forgetting the attempted pump purges and tombstones its store bucket. When it is the
+        // restored pump itself, that bucket must stay intact: the pump being put back is the
+        // same pump, already paired.
+        if snapshot.attemptedSerial != snapshot.serial {
+            store.forgetPump(snapshot.attemptedSerial)
         }
     }
 }

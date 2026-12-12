@@ -9,7 +9,8 @@ import SwiftUI
 final class ApexPairingModel: ObservableObject {
 
     @Published var serial = ""
-    @Published var password = ApexBtPassword.none
+    @Published var password = ""
+    @Published var acknowledgeNoPassword = false
     @Published var insulin: InsulinType?
     @Published var message = ""
     @Published var busy = false
@@ -29,7 +30,7 @@ final class ApexPairingModel: ObservableObject {
 
     var serialComplete: Bool { ApexFrame.isValidSerial(serial) }
     var passwordComplete: Bool { ApexBtPassword.isValid(password) }
-    var canFind: Bool { serialComplete && passwordComplete && !busy }
+    var canFind: Bool { serialComplete && passwordComplete && !busy && (password != ApexBtPassword.none || acknowledgeNoPassword) }
 
     /// Look for the pump that advertises the serial on screen, then connect to it.
     func find() {
@@ -72,6 +73,7 @@ final class ApexPairingModel: ObservableObject {
     func stop() {
         search += 1
         scanner.stop()
+        pumpManager.cancelPairing()
     }
 
     /// How long the pump is looked for: time enough to bring it close and wake its screen.
@@ -87,14 +89,20 @@ struct ApexPairingView: View {
         Form {
             Section(
                 header: Text("Pump"),
-                footer: Text("The serial number is printed on the pump: eight digits. A pump with no password is entered as 000000.")
+                footer: Text("The serial number is printed on the pump: eight digits. If the pump has a Bluetooth password, type it. If it has none, type 000000 and tick 'no password' below.")
             ) {
                 TextField("Serial number", text: $model.serial)
                     .keyboardType(.numberPad)
                     .disabled(model.busy)
-                TextField("Bluetooth password", text: $model.password)
+                    .privacySensitive()
+                SecureField("Bluetooth password", text: $model.password)
                     .keyboardType(.numberPad)
                     .disabled(model.busy)
+                    .privacySensitive()
+                if model.password == ApexBtPassword.none {
+                    Text("This pump will have no Bluetooth password protection. Anyone nearby who knows the serial can connect.")
+                    Toggle("This pump has no Bluetooth password", isOn: $model.acknowledgeNoPassword)
+                }
             }
             if !model.insulinTypes.isEmpty {
                 Section(header: Text("Insulin")) {

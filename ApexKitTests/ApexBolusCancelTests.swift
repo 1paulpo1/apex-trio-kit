@@ -78,4 +78,29 @@ final class ApexBolusCancelTests: XCTestCase {
         manager.lock.unlock()
         if case .none = phase {} else { XCTFail("the bolus phase must be settled") }
     }
+
+    func testCancellingPairingRollsBackAndAnswersOnce() {
+        var state = ApexManagerState()
+        state.serialNumber = "87654321"
+        let passwords = ApexMemoryPasswordStore()
+        let manager = ApexPumpManager(state: state, passwords: passwords)
+        manager.settings.btPassword = "111111"
+
+        var doneCount = 0
+        var doneMessage: String?
+        manager.pair(address: "NEW-ADDR", serial: "12345678", password: "654321", insulin: nil) { failure in
+            doneCount += 1
+            doneMessage = failure
+        }
+        manager.cancelPairing()
+        manager.cancelPairing()
+
+        XCTAssertEqual(doneCount, 1)
+        XCTAssertEqual(doneMessage, "Pairing was cancelled.")
+        XCTAssertEqual(manager.settings.state.serialNumber, "87654321")
+        XCTAssertEqual(manager.settings.state.pumpAddress, "")
+        XCTAssertEqual(manager.settings.btPassword, "111111")
+        XCTAssertFalse(manager.settings.state.onboarded)
+        XCTAssertNil(passwords.password(forSerial: "12345678", alternate: false))
+    }
 }

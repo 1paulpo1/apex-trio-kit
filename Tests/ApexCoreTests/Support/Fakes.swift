@@ -27,6 +27,11 @@ final class TestLink: ApexLink {
         case bytes([UInt8])
         case silence
     }
+    var pairing = false
+    var passwordRefused = false
+    var pairingGeneration = 0
+    /// Simulates a pump that refuses the password presented while pairing.
+    var refusePairing = false
     var replyScript: [Reply] = []
     /// Answers handed to the exchange, in turn, from the write that carries the request.
     var replies: [[UInt8]] = []
@@ -48,7 +53,24 @@ final class TestLink: ApexLink {
         return true
     }
 
-    func connect(_ reason: String) {}
+    // A connect outside a pairing begins a fresh attempt; one during a pairing is that attempt
+    // already under way, whose refusal (see `refusePairing`) must not be erased here — the real
+    // link clears at the moment an attempt begins, before the password is presented.
+    func connect(_ reason: String) {
+        if !pairing { passwordRefused = false }
+    }
+
+    @discardableResult func beginPairing() -> Int {
+        pairingGeneration += 1
+        pairing = true
+        passwordRefused = false
+        if refusePairing { passwordRefused = true }
+        return pairingGeneration
+    }
+
+    func endPairing(_ token: Int) {
+        if token == pairingGeneration { pairing = false }
+    }
 
     func drop(_ reason: String) {
         dropped.append(reason)
