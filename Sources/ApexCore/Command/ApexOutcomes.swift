@@ -107,18 +107,22 @@ public enum AwaitResult {
 ///   0.15 U, B / 0.1 of them. Only the first 20 s of such a bolus were seen; its length was not measured.
 public enum BolusTiming {
 
-    /// From the pump's acceptance to the last portion of a bolus of `units`, milliseconds.
+    /// From the pump's acceptance to the last portion of a bolus of `units`, milliseconds. A dose that
+    /// is not a number, or none at all, has no portions and so no duration.
     public static func durationMs(units: Double, slowSpeed: Bool) -> Int {
-        let rest = portions(units) - 1
+        let count = portions(units)
+        if count == 0 { return 0 }
+        let rest = max(0, count - 1)
         return slowSpeed ? slowFirstMs + rest * slowPortionMs : firstMs + rest * portionMs
     }
 
     /// How many portions a bolus of `units` goes in: `maxPortions` at most while the dose fits in them at 0.1 U.
     public static func portions(_ units: Double) -> Int {
-        if units < 1.0 - ApexProtocol.halfStep { return Rounding.nearest(units / 0.025) }
-        if units <= 7.5 + ApexProtocol.halfStep { return Rounding.nearest(units / 0.05) }
+        guard units.isFinite, units > 0 else { return 0 }
+        if units < 1.0 - ApexProtocol.halfStep { return Rounding.nearest(units / 0.025) ?? 0 }
+        if units <= 7.5 + ApexProtocol.halfStep { return Rounding.nearest(units / 0.05) ?? 0 }
         if units <= 15.0 + ApexProtocol.halfStep { return maxPortions }
-        return Rounding.nearest(units / 0.1)
+        return Rounding.nearest(units / 0.1) ?? 0
     }
 
     /// With no completion frame, the state "a bolus runs" lasts this much past the last portion: the record is written by then.

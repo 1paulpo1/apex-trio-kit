@@ -79,7 +79,7 @@ public final class ApexLimits {
 
     /// A value in the pump's steps of 0.025.
     private static func steps(_ units: Double) -> Int {
-        Rounding.nearest(units / ApexProtocol.doseScale)
+        Rounding.nearest(units / ApexProtocol.doseScale) ?? 0
     }
 }
 

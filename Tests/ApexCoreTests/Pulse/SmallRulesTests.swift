@@ -1,6 +1,32 @@
 import XCTest
 @testable import ApexCore
 
+final class RoundingTests: XCTestCase {
+
+    func testNaNInfinityAndOverflowHaveNoWholeNumber() {
+        XCTAssertNil(Rounding.nearest(.nan))
+        XCTAssertNil(Rounding.nearest(.infinity))
+        XCTAssertNil(Rounding.nearest(-.infinity))
+        XCTAssertNil(Rounding.nearest(1e300))
+        XCTAssertNil(Rounding.nearest(-1e300))
+    }
+
+    func testTheNearestWholeNumberIsUnchanged() {
+        XCTAssertEqual(Rounding.nearest(45.99999999999999), 46)
+        XCTAssertEqual(Rounding.nearest(-1.0), -1)
+    }
+
+    func testTheProtocolStepRefusesWhatCannotBeCarried() throws {
+        XCTAssertNil(ApexProtocol.checkedOnStep(.nan))
+        XCTAssertNil(ApexProtocol.checkedOnStep(.infinity))
+        XCTAssertNil(ApexProtocol.checkedOnStep(ApexProtocol.maximumBolusUnits + ApexProtocol.doseScale))
+        XCTAssertEqual(try XCTUnwrap(ApexProtocol.checkedOnStep(1.15)), 1.15, accuracy: 1e-12)
+        XCTAssertEqual(ApexProtocol.onStep(.nan), 0)
+        XCTAssertEqual(ApexProtocol.onStep(-1.0), 0)
+        XCTAssertEqual(ApexProtocol.onStep(ApexProtocol.maximumBolusUnits + ApexProtocol.doseScale), 0)
+    }
+}
+
 final class BolusTimingTests: XCTestCase {
 
     func testThePortionGoesByTheDose() {
@@ -23,6 +49,14 @@ final class BolusTimingTests: XCTestCase {
 
     func testTheSlowSpeedTheFirstPortionAtFivePointTwoSecondsThenOneEveryFiveSeconds() {
         XCTAssertEqual(BolusTiming.durationMs(units: 1.0, slowSpeed: true), 100_200)
+    }
+
+    func testANonFiniteOrEmptyDoseHasNoDuration() {
+        XCTAssertEqual(BolusTiming.portions(.nan), 0)
+        XCTAssertEqual(BolusTiming.portions(.infinity), 0)
+        XCTAssertEqual(BolusTiming.durationMs(units: .nan, slowSpeed: true), 0)
+        XCTAssertEqual(BolusTiming.durationMs(units: .infinity, slowSpeed: false), 0)
+        XCTAssertEqual(BolusTiming.durationMs(units: 0, slowSpeed: true), 0)
     }
 }
 

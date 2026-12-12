@@ -1,3 +1,9 @@
+/// The heartbeat answered by the driver's one procedure with the pump, see `HeartbeatTick`; the seam a
+/// command holds so that a test can answer the heartbeats it noted.
+public protocol ApexHeartbeatAnswering: AnyObject {
+    func run(heartbeatAtMs: Int) -> Bool
+}
+
 /// The driver's one procedure with the pump, run in answer to its heartbeat. A heartbeat that came
 /// during our bolus is answered when the bolus is settled. A beat off its grid is first moved onto it,
 /// see `HeartbeatGrid`.
@@ -17,7 +23,7 @@
 ///
 /// A heartbeat the pump does not answer keeps nothing: the exchange's watch on the link counts the
 /// silence, and the next heartbeat runs the procedure again.
-public final class HeartbeatTick {
+public final class HeartbeatTick: ApexHeartbeatAnswering {
 
     private let log: ApexLog
     private let reader: PictureReader

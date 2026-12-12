@@ -62,9 +62,16 @@ public final class TbrCommand {
     /// Start an absolute temporary basal of `rate` U/h for `minutes`, whole quarter hours.
     /// `type` is the row's type by name, see `HostWrite.normal`.
     public func set(_ serial: String, rate: Double, minutes: Int, type: String = HostWrite.normal) -> Outcome {
-        let quarters = Rounding.nearest(Double(minutes) / Double(ApexProtocol.TbrPayload.durationUnitMinutes))
-        if quarters <= 0 { return Outcome(failure: .tbrTooShort) }
+        guard rate.isFinite, rate >= 0, rate <= ApexProtocol.maximumTbrRate else { return Outcome(failure: .tbrTooHigh) }
+        guard minutes > 0 else { return Outcome(failure: .tbrTooShort) }
+        guard minutes <= ApexProtocol.maximumTbrMinutes else { return Outcome(failure: .tbrTooLong) }
+        guard let quarters = Rounding.nearest(Double(minutes) / Double(ApexProtocol.TbrPayload.durationUnitMinutes)),
+              quarters > 0, quarters <= ApexProtocol.maximumTbrQuarterHours
+        else { return Outcome(failure: .tbrTooShort) }
         let wanted = quarters * ApexProtocol.TbrPayload.durationUnitMinutes
+        guard let payload = ApexPayload.absoluteTbr(rate: rate, quarterHours: quarters) else {
+            return Outcome(failure: .tbrTooHigh)
+        }
         guard let before = manager.readStatus() else { return Outcome(failure: .notConnected) }
         if !settleBeforeCommand(serial, before) {
             log.error("Apex: temporary basal command not sent: the temporary basal part could not be read before it")
@@ -73,7 +80,7 @@ public final class TbrCommand {
         }
         let sentAt = time.nowMs()
         let answer = exchange.sendControlAndWait(
-            ApexProtocol.ControlOpcode.startTbr, payload: ApexPayload.absoluteTbr(rate: rate, quarterHours: quarters)
+            ApexProtocol.ControlOpcode.startTbr, payload: payload
         )
         trace.event(.state, "tbr_sent", ["rate": rate, "minutes": wanted, "answer": "\(answer)"])
         if answer == .refused { return Outcome(failure: .refusedByPump) }
