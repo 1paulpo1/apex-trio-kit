@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		64342D3DA8CB48528BD5B1AC /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 020F13879D5841418E747BFC /* PrivacyInfo.xcprivacy */; };
 		087F671201225BBEEA625E66 /* ApexKitPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B42C675866D4E1E31BA0E60 /* ApexKitPlugin.swift */; };
 		0B259DEE53107C3A10B3660F /* ApexKitTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63F202A5DC0F0A93BEA87143 /* ApexKitTestSupport.swift */; };
 		159A52A620A9788D7DC29DEF /* ApexCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E0D30C5C26700CE4F43 /* ApexCore.framework */; };
@@ -240,6 +241,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		020F13879D5841418E747BFC /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0ABBF64CA334C8D15295AE93 /* ApexLimitsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexLimitsTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B5C /* PairingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairingTests.swift; sourceTree = "<group>"; };
 		0B8818084CA87761C475A98C /* ApexStoreFileTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexStoreFileTests.swift; sourceTree = "<group>"; };
@@ -465,6 +467,7 @@
 				C7D2E8A91B4F6038A5D9E012 /* ApexPasswordStore.swift */,
 				3DA8C289599EBDD17654134C /* ApexPumpManager+Pairing.swift */,
 				4E6549FE0F0BCA1EB0B9BF94 /* ApexStoreFile.swift */,
+				020F13879D5841418E747BFC /* PrivacyInfo.xcprivacy */,
 			);
 			name = ApexKit;
 			path = ApexKit;
@@ -1053,6 +1056,7 @@
 		DA649E0B30C5C26700CE4F43 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
+				64342D3DA8CB48528BD5B1AC /* PrivacyInfo.xcprivacy in Resources */,
 			);
 		};
 		DA649E2730C5C27A00CE4F43 /* Resources */ = {
