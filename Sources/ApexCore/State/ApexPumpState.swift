@@ -138,7 +138,7 @@ public final class ApexPumpState {
         get { pumpVersion }
         set {
             // The form of the stamps is the pump's, for the whole link: set here, where the version comes.
-            if let value = newValue { ApexStamp.digits = value.stampsInDigits }
+            ApexStamp.digits = newValue?.stampsInDigits ?? false
             pumpVersion = newValue
             onChange?(.version)
         }
@@ -202,6 +202,7 @@ public final class ApexPumpState {
     /// Forget what was known of the pump: another pump, or this one paired afresh.
     public func reset() {
         serialNumber = ""
+        version = nil
         lastHeartbeatAtMs = 0
         lastPicture = nil
         dayWindow.reset()

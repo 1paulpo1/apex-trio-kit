@@ -718,4 +718,39 @@ final class ApexPumpStateTests: XCTestCase {
         XCTAssertEqual(ApexPumpState.slotLabel(40), "20:00")
         XCTAssertEqual(ApexPumpState.slotLabel(1), "00:30")
     }
+
+    func testResetForgetsTheVersionAndTheStampForm() {
+        let state = ApexPumpState()
+        state.version = ApexVersion(firmware: [1], protocolMajor: 4, protocolMinor: 10, unknown: [0, 0])
+        XCTAssertTrue(ApexStamp.digits)
+        defer { ApexStamp.digits = false }
+
+        state.reset()
+
+        XCTAssertNil(state.version)
+        XCTAssertFalse(ApexStamp.digits)
+    }
+
+    func testANewPumpOnLinkUpForgetsTheOldVersionAndStampForm() {
+        let log = CollectingLog()
+        let preferences = TestPreferences()
+        preferences.serialNumber = "87654321"
+        let time = TestTime()
+        let trace = ApexTrace(log, preferences, time)
+        let exchange = ApexExchange(log, preferences, TestLink(), trace, CollectingNotifier(), time)
+        let state = ApexPumpState()
+        state.serialNumber = "12345678"
+        state.version = ApexVersion(firmware: [1], protocolMajor: 4, protocolMinor: 10, unknown: [0, 0])
+        XCTAssertTrue(ApexStamp.digits)
+        defer { ApexStamp.digits = false }
+        let manager = ApexManager(
+            log, preferences, time, state, trace, exchange, ApexBolusDelivery(log, time, exchange)
+        )
+
+        manager.onLinkUp()
+
+        XCTAssertNil(state.version)
+        XCTAssertFalse(ApexStamp.digits)
+        XCTAssertEqual(state.serialNumber, "87654321")
+    }
 }
