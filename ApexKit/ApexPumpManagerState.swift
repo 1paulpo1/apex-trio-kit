@@ -2,6 +2,8 @@ import ApexCore
 import Foundation
 import os
 
+private let apexStateLogger = os.Logger(subsystem: "apex.kit", category: "state")
+
 /// What the Apex pump manager keeps of itself in the app: the pump paired, what the user chose, and a
 /// short ledger of the rows it handed to the app. It is saved by the app as the manager's raw state.
 struct ApexManagerState: Codable, Equatable {
@@ -14,6 +16,28 @@ struct ApexManagerState: Codable, Equatable {
         var units: Double
         var key: Int?
         var waits: Bool
+
+        init(syncId: String, atMs: Int, units: Double, key: Int?, waits: Bool) {
+            self.syncId = syncId
+            self.atMs = atMs
+            self.units = units
+            self.key = key
+            self.waits = waits
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case syncId, atMs, units, key, waits
+        }
+
+        /// A row saved before `key` and `waits` existed reads as keyless and settled.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            syncId = try c.decodeIfPresent(String.self, forKey: .syncId) ?? ""
+            atMs = try c.decodeIfPresent(Int.self, forKey: .atMs) ?? 0
+            units = try c.decodeIfPresent(Double.self, forKey: .units) ?? 0
+            key = try c.decodeIfPresent(Int.self, forKey: .key)
+            waits = try c.decodeIfPresent(Bool.self, forKey: .waits) ?? false
+        }
     }
 
     /// The temporary basal row that runs in the app, as the manager last told it.
@@ -22,7 +46,31 @@ struct ApexManagerState: Codable, Equatable {
         var startMs: Int
         var rate: Double
         var endMs: Int
+
+        init(syncId: String, startMs: Int, rate: Double, endMs: Int) {
+            self.syncId = syncId
+            self.startMs = startMs
+            self.rate = rate
+            self.endMs = endMs
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case syncId, startMs, rate, endMs
+        }
+
+        /// A basal saved with a field missing reads it as nothing rather than failing the state.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            syncId = try c.decodeIfPresent(String.self, forKey: .syncId) ?? ""
+            startMs = try c.decodeIfPresent(Int.self, forKey: .startMs) ?? 0
+            rate = try c.decodeIfPresent(Double.self, forKey: .rate) ?? 0
+            endMs = try c.decodeIfPresent(Int.self, forKey: .endMs) ?? 0
+        }
     }
+
+    /// The schema this state was written with; a build reads only what it knows.
+    static let currentSchemaVersion = 1
+    var schemaVersion = currentSchemaVersion
 
     var serialNumber = ""
     var pumpAddress = ""
@@ -56,9 +104,78 @@ struct ApexManagerState: Codable, Equatable {
         self = state
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, serialNumber, pumpAddress, btPassword, btPasswordAlternate
+        case heartbeatPeriod, alarmDuration, traceEnabled, pumpRegisteredAtMs
+        case maxBolusUnits, maxBasalRate, insulinType, onboarded
+        case rows, runningTbr, accountOpen, activePumpAlarmCodes
+    }
+
+    /// A state saved before a field existed reads it with the default a fresh state has. A state
+    /// written by a newer build is refused: this build cannot know what it would lose.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
+        guard version <= Self.currentSchemaVersion else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .schemaVersion, in: c,
+                debugDescription: "state schema \(version) is newer than \(Self.currentSchemaVersion)"
+            )
+        }
+        schemaVersion = version
+        serialNumber = try c.decodeIfPresent(String.self, forKey: .serialNumber) ?? ""
+        pumpAddress = try c.decodeIfPresent(String.self, forKey: .pumpAddress) ?? ""
+        btPassword = try c.decodeIfPresent(String.self, forKey: .btPassword) ?? ""
+        btPasswordAlternate = try c.decodeIfPresent(String.self, forKey: .btPasswordAlternate) ?? ""
+        heartbeatPeriod = try c.decodeIfPresent(Int.self, forKey: .heartbeatPeriod) ?? ApexConst.heartbeatPeriodDefault
+        alarmDuration = try c.decodeIfPresent(Int.self, forKey: .alarmDuration) ?? ApexSettings.alarmDurationNormal
+        traceEnabled = try c.decodeIfPresent(Bool.self, forKey: .traceEnabled) ?? true
+        pumpRegisteredAtMs = try c.decodeIfPresent(Int.self, forKey: .pumpRegisteredAtMs) ?? 0
+        maxBolusUnits = try c.decodeIfPresent(Double.self, forKey: .maxBolusUnits) ?? 0
+        maxBasalRate = try c.decodeIfPresent(Double.self, forKey: .maxBasalRate) ?? 0
+        insulinType = try c.decodeIfPresent(Int.self, forKey: .insulinType)
+        onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
+        rows = try c.decodeIfPresent([Row].self, forKey: .rows) ?? []
+        runningTbr = try c.decodeIfPresent(RunningTbr.self, forKey: .runningTbr)
+        accountOpen = try c.decodeIfPresent(Bool.self, forKey: .accountOpen) ?? false
+        activePumpAlarmCodes = try c.decodeIfPresent([Int].self, forKey: .activePumpAlarmCodes)
+    }
+
     var rawState: [String: Any] {
-        guard let data = try? JSONEncoder().encode(self), let text = String(data: data, encoding: .utf8) else { return [:] }
-        return ["state": text]
+        let safe = sanitizedForStorage()
+        do {
+            let data = try JSONEncoder().encode(safe)
+            guard let text = String(data: data, encoding: .utf8) else {
+                apexStateLogger.error("Apex: the manager state encoded to non-UTF-8 data")
+                return ["state": #"{"schemaVersion":1}"#]
+            }
+            return ["state": text]
+        } catch {
+            apexStateLogger.error("Apex: the manager state did not encode, \(error.localizedDescription)")
+            return ["state": #"{"schemaVersion":1}"#]
+        }
+    }
+
+    /// The state with every non-finite value replaced by zero, so that JSON encoding cannot fail and
+    /// a corrupt value cannot take the whole state with it.
+    func sanitizedForStorage() -> ApexManagerState {
+        var copy = self
+        copy.maxBolusUnits = Self.finite(maxBolusUnits)
+        copy.maxBasalRate = Self.finite(maxBasalRate)
+        copy.rows = rows.map { row in
+            var row = row
+            row.units = Self.finite(row.units)
+            return row
+        }
+        if var tbr = copy.runningTbr {
+            tbr.rate = Self.finite(tbr.rate)
+            copy.runningTbr = tbr
+        }
+        return copy
+    }
+
+    private static func finite(_ value: Double) -> Double {
+        value.isFinite ? value : 0
     }
 }
 
@@ -168,40 +285,4 @@ final class ApexManagerLog: ApexLog {
     }
 
     private static let linesKept = 800
-}
-
-/// The driver's store on disk: the store in memory, written to one file after every kept change.
-enum ApexStoreFile {
-
-    private static var url: URL? {
-        guard let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
-        let kit = folder.appendingPathComponent("ApexKit", isDirectory: true)
-        try? FileManager.default.createDirectory(at: kit, withIntermediateDirectories: true)
-        return kit.appendingPathComponent("store.json")
-    }
-
-    /// The store with what the file holds; an empty one when there is no file yet or it cannot be read.
-    static func open(_ log: ApexLog) -> MemoryStore {
-        var contents = MemoryStore.Contents()
-        if let url, let data = try? Data(contentsOf: url) {
-            if let read = try? JSONDecoder().decode(MemoryStore.Contents.self, from: data) {
-                contents = read
-            } else {
-                log.error("Apex: the driver's store on disk cannot be read, starting from nothing")
-            }
-        }
-        let store = MemoryStore(contents)
-        let queue = DispatchQueue(label: "apex.kit.store")
-        store.onKept = { kept in
-            queue.async {
-                guard let url, let data = try? JSONEncoder().encode(kept) else { return }
-                do {
-                    try data.write(to: url, options: .atomic)
-                } catch {
-                    log.error("Apex: the driver's store was not written to disk, \(error.localizedDescription)")
-                }
-            }
-        }
-        return store
-    }
 }

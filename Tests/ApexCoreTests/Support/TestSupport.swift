@@ -125,7 +125,7 @@ enum BolusRecordFrames {
 
     /// A bolus record frame stamped at `minuteKey` (a UTC minute in seconds), with raw doses and the
     /// seconds byte the pump puts there, under `objectType`: the newest-records read by default, or
-    /// the whole journal. The CRC bytes are left zero, as the decoder does not read them.
+    /// the whole journal. Built with a real CRC and put through the parser, like every other frame.
     static func frame(
         minuteKey: Int,
         requestedRaw: Int,
@@ -135,23 +135,17 @@ enum BolusRecordFrames {
         objectType: UInt8 = ApexProtocol.HistoryOpcode.latestBolus
     ) -> ApexResponseFrame {
         let clock = UtcClock.fields(minuteKey)
-        var raw = [UInt8](repeating: 0, count: 22)
-        raw[0] = ApexResponseFrame.marker
-        raw[1] = 0x16
-        raw[2] = 0x7F
-        raw[3] = 0xA3
-        raw[4] = objectType
-        raw[5] = 0
-        raw[6] = UInt8(clock.year - 2000)
-        raw[7] = UInt8(clock.month)
-        raw[8] = UInt8(clock.day)
-        raw[9] = UInt8(clock.hour)
-        raw[10] = UInt8(clock.minute)
-        raw[11] = UInt8(seconds)
-        raw[12] = UInt8(requestedRaw & 0xFF); raw[13] = UInt8((requestedRaw >> 8) & 0xFF)
-        raw[14] = UInt8(deliveredRaw & 0xFF); raw[15] = UInt8((deliveredRaw >> 8) & 0xFF)
-        raw[16] = UInt8(extendedRaw & 0xFF); raw[17] = UInt8((extendedRaw >> 8) & 0xFF)
-        raw[18] = UInt8(extendedRaw & 0xFF); raw[19] = UInt8((extendedRaw >> 8) & 0xFF)
-        return ApexResponseFrame(raw)
+        var payload = [UInt8](repeating: 0, count: 14)
+        payload[0] = UInt8(clock.year - 2000)
+        payload[1] = UInt8(clock.month)
+        payload[2] = UInt8(clock.day)
+        payload[3] = UInt8(clock.hour)
+        payload[4] = UInt8(clock.minute)
+        payload[5] = UInt8(seconds)
+        payload[6] = UInt8(requestedRaw & 0xFF); payload[7] = UInt8((requestedRaw >> 8) & 0xFF)
+        payload[8] = UInt8(deliveredRaw & 0xFF); payload[9] = UInt8((deliveredRaw >> 8) & 0xFF)
+        payload[10] = UInt8(extendedRaw & 0xFF); payload[11] = UInt8((extendedRaw >> 8) & 0xFF)
+        payload[12] = UInt8(extendedRaw & 0xFF); payload[13] = UInt8((extendedRaw >> 8) & 0xFF)
+        return parsedFrame(pumpFrame(object: objectType, count: 0x7F, payload: payload))
     }
 }
