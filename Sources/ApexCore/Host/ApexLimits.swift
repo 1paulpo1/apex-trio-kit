@@ -4,6 +4,11 @@
 /// status proves the write. The user is told either way: the values now stand in the pump and in the
 /// app, or the write failed.
 ///
+/// Nothing is written until the app knows both limits: a pair synced from the host app that is finite,
+/// at least one pump step and within the pump's protocol maxima. A state whose flag survived while its
+/// pair was sanitized to zero, or a pair too small or too large for the pump, leaves the pump's own
+/// limits alone.
+///
 /// A temporary basal that runs above the new maximum basal is cancelled first, and the user is told:
 /// the pump would hold a maximum below what it delivers. When the cancel fails, the limits are not
 /// written; the next heartbeat tries again.
@@ -13,32 +18,36 @@ public final class ApexLimits {
 
     private let log: ApexLog
     private let preferences: ApexPreferences
-    private let manager: ApexManager
     private let pumpState: ApexPumpState
     private let notifier: ApexNotifier
-    private let tbrCommand: TbrCommand
     private let trace: ApexTrace
+    private let writeSettings: (ApexSettings) -> ApexFailure?
+    private let cancelTbr: (String) -> TbrCommand.Outcome
 
     public init(
-        _ log: ApexLog, _ preferences: ApexPreferences, _ manager: ApexManager, _ pumpState: ApexPumpState,
-        _ notifier: ApexNotifier, _ tbrCommand: TbrCommand, _ trace: ApexTrace
+        _ log: ApexLog, _ preferences: ApexPreferences, _ pumpState: ApexPumpState,
+        _ notifier: ApexNotifier, _ trace: ApexTrace,
+        writeSettings: @escaping (ApexSettings) -> ApexFailure?,
+        cancelTbr: @escaping (String) -> TbrCommand.Outcome
     ) {
         self.log = log
         self.preferences = preferences
-        self.manager = manager
         self.pumpState = pumpState
         self.notifier = notifier
-        self.tbrCommand = tbrCommand
         self.trace = trace
+        self.writeSettings = writeSettings
+        self.cancelTbr = cancelTbr
     }
 
     /// True when the pump's `settings` hold the app's maximum bolus and basal, to the pump's step.
     public func matches(_ settings: ApexSettings) -> Bool {
-        settings.maxBolusRaw == Self.steps(preferences.maxBolusUnits) && settings.maxBasalRaw == Self.steps(preferences.maxBasalRate)
+        guard limitsAreKnown else { return false }
+        return settings.maxBolusRaw == Self.steps(preferences.maxBolusUnits) && settings.maxBasalRaw == Self.steps(preferences.maxBasalRate)
     }
 
     /// At a heartbeat between boluses, with the status `card` it read: the pump made to hold the app's limits.
     public func onHeartbeat(_ serial: String, _ card: ApexPumpState.StatusCard) {
+        guard limitsAreKnown else { return }
         guard let settings = card.settings, !matches(settings) else { return }
         if pumpState.takesNoCommands { return }
         let bolus = preferences.maxBolusUnits
@@ -47,7 +56,7 @@ public final class ApexLimits {
         let tbrCancelled = card.status.tbrActive && tbrRate > basal && !ApexProtocol.sameDose(tbrRate, basal)
         if tbrCancelled {
             log.info("Apex: the temporary basal of \(tbrRate) U/h runs above the new max basal \(basal) U/h: cancelled first")
-            let failure = tbrCommand.cancel(serial).failure
+            let failure = cancelTbr(serial).failure
             trace.event(.state, "limits_tbr_cancel", ["rate": tbrRate, "basal": basal, "ok": failure == nil])
             if let failure {
                 log.error("Apex: the temporary basal above the new max basal was not cancelled, \(failure.text); the limits are not written")
@@ -66,7 +75,7 @@ public final class ApexLimits {
             "Apex: the pump holds max bolus \(Double(settings.maxBolusRaw) * ApexProtocol.doseScale) U and max basal " +
                 "\(Double(settings.maxBasalRaw) * ApexProtocol.doseScale) U/h, the app \(bolus) U and \(basal) U/h: writing the app's"
         )
-        let failure = manager.writeSettings(wanted)
+        let failure = writeSettings(wanted)
         trace.event(.state, "limits_written", ["bolus": bolus, "basal": basal, "ok": failure == nil])
         if let failure {
             log.error("Apex: the max bolus and basal did not go to the pump, \(failure.text)")
@@ -79,7 +88,18 @@ public final class ApexLimits {
 
     /// A value in the pump's steps of 0.025.
     private static func steps(_ units: Double) -> Int {
-        Rounding.nearest(units / ApexProtocol.doseScale)
+        Rounding.nearest(units / ApexProtocol.doseScale) ?? 0
+    }
+
+    /// The app knows both limits and they fit the pump: the only state in which anything is written.
+    /// A value below the pump's half step rounds to zero, and a finite value above the protocol
+    /// maximum fits no step at all, so both are refused here too.
+    private var limitsAreKnown: Bool {
+        let bolus = preferences.maxBolusUnits
+        let basal = preferences.maxBasalRate
+        return preferences.limitsKnown &&
+            bolus.isFinite && bolus >= ApexProtocol.halfStep && bolus <= ApexProtocol.maximumBolusUnits &&
+            basal.isFinite && basal >= ApexProtocol.halfStep && basal <= ApexProtocol.maximumBolusUnits
     }
 }
 

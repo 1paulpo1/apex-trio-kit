@@ -65,7 +65,7 @@ extension ApexPumpManager: PumpManager {
     // Bolus
 
     public func estimatedDuration(toBolus units: Double) -> TimeInterval {
-        let slow = driver.pumpState.settings?.lowBolusSpeed ?? false
+        let slow = driver.pumpState.bolusIsSlow
         return Double(BolusTiming.durationMs(units: units, slowSpeed: slow)) / 1000.0
     }
 
@@ -105,6 +105,15 @@ extension ApexPumpManager: PumpManager {
             onProgress: { [weak self] delivered in self?.progress(delivered, of: units) },
             completion: { [weak self] result in self?.bolusEnded(result) }
         )
+        // A cancel that arrived while the phase was `.initiating`, before the driver's
+        // running flag was set, could not be forwarded by `cancelBolus` then. The flag is
+        // set synchronously inside `deliverBolus`, so forward it now if the phase became
+        // `.canceling` in that window.
+        lock.lock()
+        var canceling = false
+        if case .canceling = bolusPhase { canceling = true }
+        lock.unlock()
+        if canceling { driver.requestStopBolus() }
     }
 
     /// The pump accepted our bolus: the app's command is answered, and the bolus runs.
@@ -129,6 +138,8 @@ extension ApexPumpManager: PumpManager {
         lock.lock()
         let answer = bolusStarted
         bolusStarted = nil
+        let cancel = pendingCancel
+        pendingCancel = nil
         bolusPhase = .none
         bolusProgress = nil
         lock.unlock()
@@ -138,16 +149,36 @@ extension ApexPumpManager: PumpManager {
         } else {
             answer?(Self.error(result.failure, otherwise: "the bolus was not delivered"))
         }
+        if let cancel {
+            if result.uncertain && !result.cancelAccepted && !result.completed {
+                cancel(.failure(.uncertainDelivery))
+            } else if result.cancelWasConfirmed {
+                cancel(.success(nil))
+            } else {
+                cancel(.failure(Self.error(result.failure, otherwise: "the bolus was not cancelled")))
+            }
+        }
         refreshStatus()
     }
 
     /// Stop our bolus. What the pump delivered is in the row the driver writes when the bolus ends.
     public func cancelBolus(completion: @escaping (PumpManagerResult<DoseEntry?>) -> Void) {
         lock.lock()
-        if case .running = bolusPhase { bolusPhase = .canceling }
+        guard case .none = bolusPhase else {
+            if pendingCancel != nil {
+                lock.unlock()
+                completion(.failure(.deviceState(ApexKitError("a cancel of this bolus is already waiting for the pump"))))
+                return
+            }
+            pendingCancel = completion
+            bolusPhase = .canceling
+            let active = driver.bolusCommandActive
+            lock.unlock()
+            if active { driver.requestStopBolus() }
+            refreshStatus()
+            return
+        }
         lock.unlock()
-        driver.stopBolus()
-        refreshStatus()
         completion(.success(nil))
     }
 
@@ -236,11 +267,11 @@ extension ApexPumpManager: PumpManager {
     }
 
     /// The limits are kept; the driver writes them to the pump at its next heartbeat, see `ApexLimits`.
+    /// A nil or invalid value leaves the stored pair alone, and a known pair stays known.
     public func syncDeliveryLimits(limits deliveryLimits: DeliveryLimits, completion: @escaping (Result<DeliveryLimits, Error>) -> Void) {
-        settings.update { state in
-            if let bolus = deliveryLimits.maximumBolus { state.maxBolusUnits = bolus.doubleValue(for: .internationalUnit) }
-            if let basal = deliveryLimits.maximumBasalRate { state.maxBasalRate = basal.doubleValue(for: .internationalUnitsPerHour) }
-        }
+        let bolus = deliveryLimits.maximumBolus?.doubleValue(for: .internationalUnit)
+        let basal = deliveryLimits.maximumBasalRate?.doubleValue(for: .internationalUnitsPerHour)
+        _ = settings.applyLimits(maxBolusUnits: bolus, maxBasalRate: basal)
         completion(.success(deliveryLimits))
     }
 
@@ -301,6 +332,7 @@ extension ApexPumpManager: PumpManager {
     }
 
     private static func error(_ failure: ApexMessage?, otherwise text: String) -> PumpManagerError {
+        if failure == .deliveryUncertain { return .uncertainDelivery }
         let error = ApexKitError(failure?.text ?? text)
         if failure == .notConnected { return .connection(error) }
         return .deviceState(error)

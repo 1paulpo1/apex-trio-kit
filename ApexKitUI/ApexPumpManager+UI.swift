@@ -24,7 +24,7 @@ extension ApexPumpManager: PumpManagerUI {
     public func deliveryUncertaintyRecoveryViewController(
         colorPalette: LoopUIColorPalette, allowDebugFeatures: Bool
     ) -> (UIViewController & CompletionNotifying) {
-        ApexUICoordinator(pumpManager: self, setup: nil, insulinTypes: [])
+        ApexUncertaintyCoordinator(pumpManager: self)
     }
 
     public func hudProvider(

@@ -64,7 +64,7 @@ public enum FaultyCell {
             if abs(left) < ApexProtocol.halfStep { return 0.0 }
             let was = units[index]
             units[index] = ApexProtocol.onStep(min(max(was + left, 0.0), ceilings[index]))
-            left = ApexProtocol.onStep(left - (units[index] - was))
+            left = ApexProtocol.signedOnStep(left - (units[index] - was))
         }
         return abs(left) < ApexProtocol.halfStep ? 0.0 : left
     }

@@ -65,12 +65,14 @@ public enum HostWrite: Equatable {
         public var timestampMs: Int
         public var amountUnits: Double
         public var type: String
+        public var uncertain: Bool
 
-        public init(tempId: Int, timestampMs: Int, amountUnits: Double, type: String) {
+        public init(tempId: Int, timestampMs: Int, amountUnits: Double, type: String, uncertain: Bool = false) {
             self.tempId = tempId
             self.timestampMs = timestampMs
             self.amountUnits = amountUnits
             self.type = type
+            self.uncertain = uncertain
         }
     }
 

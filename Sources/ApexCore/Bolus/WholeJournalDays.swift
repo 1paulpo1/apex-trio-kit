@@ -90,7 +90,7 @@ final class WholeJournalDays {
     /// The bolus field of `day`, counted from the line when the line is in that day.
     private func fieldOf(_ newestFirst: [ApexDailyRecord], _ day: Int) -> Double? {
         guard let field = StatisticsDays.bolusOfDay(newestFirst, dayClockSeconds: day) else { return nil }
-        if let mark, mark.day == day { return ApexProtocol.onStep(field - mark.fieldUnits) }
+        if let mark, mark.day == day { return ApexProtocol.signedOnStep(field - mark.fieldUnits) }
         return field
     }
 
@@ -102,7 +102,7 @@ final class WholeJournalDays {
     /// - the statistics tell nothing of the later day: the later one, so that its insulin stays in IOB.
     func pickDays(_ lines: [JournalLine], open: [Action], newestFirst: [ApexDailyRecord], dayOf: (Int) -> Int) {
         func rest(_ day: Int) -> Double? {
-            fieldOf(newestFirst, day).map { ApexProtocol.onStep($0 - soundOfDay(day, lines, open, dayOf)) }
+            fieldOf(newestFirst, day).map { ApexProtocol.signedOnStep($0 - soundOfDay(day, lines, open, dayOf)) }
         }
         for line in lines {
             guard let earlyMs = line.earlyMiddleMs, let earlyFromMs = line.earlyFromMs else { continue }
@@ -166,10 +166,10 @@ final class WholeJournalDays {
             let sound = soundOfDay(day, lines, open, dayOf)
             let candidates = ofDay.filter { $0.candidate }
             let candidateUnits = candidates.reduce(0.0) { $0 + $1.units }
-            var rest = ApexProtocol.onStep(field - sound)
+            var rest = ApexProtocol.signedOnStep(field - sound)
             let held = !candidates.isEmpty && abs(rest - candidateUnits) < ApexProtocol.halfStep
             if held {
-                rest = ApexProtocol.onStep(rest - candidateUnits)
+                rest = ApexProtocol.signedOnStep(rest - candidateUnits)
             } else {
                 for candidate in candidates {
                     candidate.faulty = true

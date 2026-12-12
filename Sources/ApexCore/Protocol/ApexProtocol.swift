@@ -134,8 +134,39 @@ public enum ApexProtocol {
     /// `units` rounded to the pump's step, as the `Double` closest to the decimal the pump means.
     /// Divide by 40 rather than multiply by `doseScale`, for the reason in `rate(steps:)`: the
     /// multiplication leaves the binary artifact that makes a rate on the step look off it.
+    /// A value the wire cannot carry becomes zero: never a negative or wrapped rate.
     public static func onStep(_ units: Double) -> Double {
-        rate(steps: Rounding.nearest(units / doseScale))
+        checkedOnStep(units) ?? 0
+    }
+
+    /// The most steps of a dose or a rate the payload can carry, `0xFFFF`.
+    public static let maximumDoseSteps = 0xFFFF
+
+    /// The largest dose, U: the most steps on the pump's scale.
+    public static let maximumBolusUnits = Double(maximumDoseSteps) * doseScale
+
+    /// The largest temporary basal rate, U/h: the same steps.
+    public static let maximumTbrRate = maximumBolusUnits
+
+    /// The longest temporary basal, quarter hours: one byte.
+    public static let maximumTbrQuarterHours = 0xFF
+
+    /// The longest temporary basal, minutes.
+    public static let maximumTbrMinutes = maximumTbrQuarterHours * TbrPayload.durationUnitMinutes
+
+    /// The dose or rate on the pump's step, nil when the wire cannot carry it.
+    public static func checkedOnStep(_ units: Double) -> Double? {
+        guard units.isFinite, units >= 0, units <= maximumBolusUnits,
+              let steps = Rounding.nearest(units / doseScale),
+              steps >= 0, steps <= maximumDoseSteps
+        else { return nil }
+        return rate(steps: steps)
+    }
+
+    /// A difference of doses or rates on the pump's step, kept signed: a day that moved back is a gap,
+    /// not an amount the wire cannot carry. Only what has no whole number becomes zero.
+    static func signedOnStep(_ units: Double) -> Double {
+        rate(steps: Rounding.nearest(units / doseScale) ?? 0)
     }
 
     /// A rate in U/h from the pump's steps, as the `Double` closest to the decimal the pump means.

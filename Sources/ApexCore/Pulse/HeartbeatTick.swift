@@ -1,3 +1,9 @@
+/// The heartbeat answered by the driver's one procedure with the pump, see `HeartbeatTick`; the seam a
+/// command holds so that a test can answer the heartbeats it noted.
+public protocol ApexHeartbeatAnswering: AnyObject {
+    func run(heartbeatAtMs: Int) -> Bool
+}
+
 /// The driver's one procedure with the pump, run in answer to its heartbeat. A heartbeat that came
 /// during our bolus is answered when the bolus is settled. A beat off its grid is first moved onto it,
 /// see `HeartbeatGrid`.
@@ -17,7 +23,7 @@
 ///
 /// A heartbeat the pump does not answer keeps nothing: the exchange's watch on the link counts the
 /// silence, and the next heartbeat runs the procedure again.
-public final class HeartbeatTick {
+public final class HeartbeatTick: ApexHeartbeatAnswering {
 
     private let log: ApexLog
     private let reader: PictureReader
@@ -185,17 +191,17 @@ public final class LinkSetup {
     @Atomic private var versionUnreadTold = false
 
     /// What a new link needs: the heartbeat period, the version once, and the first reconciliation since the app
-    /// started, see `HeartbeatTick.startIfNeeded`. True when the pump answered. A pump whose protocol is older
-    /// than the driver works with gives no daily statistics: nothing is reconciled, it takes no command, and the
-    /// user is told, see `ApexPumpState.unsupported`.
+    /// started, see `HeartbeatTick.startIfNeeded`. True when the pump answered. A pump whose protocol is
+    /// outside the driver's supported protocols 4.10 to 4.12 gives no daily statistics: nothing is reconciled,
+    /// it takes no command, and the user is told, see `ApexPumpState.unsupported`.
     @discardableResult
     public func run() -> Bool {
         if !manager.linked { return false }
         manager.ensureHeartbeatPeriod()
         if pumpState.version == nil { versionRead(manager.readVersion() != nil) }
         if let version = pumpState.version, !version.supported {
-            log.error("Apex: the pump's protocol \(version.protocolText) is older than the driver works with: it gives no daily statistics, nothing is reconciled and no command is sent")
-            notifier.post(.unsupportedPump, detail: "the pump's protocol \(version.protocolText) is older than the driver works with", urgent: true)
+            log.error("Apex: the pump's protocol \(version.protocolText) is outside the driver's supported protocols 4.10 to 4.12: it gives no daily statistics, nothing is reconciled and no command is sent")
+            notifier.post(.unsupportedPump, detail: "the pump's protocol \(version.protocolText) is outside the driver's supported protocols 4.10 to 4.12", urgent: true)
             return false
         }
         _ = heartbeatTick.startIfNeeded()

@@ -186,7 +186,7 @@ public final class BolusReconciliation {
         // When they do not sum, one of them is a faulty cell: our bolus may take it, the most faulty first.
         let soundUnits = rows.reduce(0.0) { $0 + $1.units } + left.filter { suspicion($0) == .sound }
             .reduce(0.0) { $0 + (ApexBolusRecord.decode($1.frame)?.totalDeliveredUnits ?? 0.0) }
-        let soundSum = moved.map { abs(ApexProtocol.onStep($0 - soundUnits)) < ApexProtocol.halfStep } ?? false
+        let soundSum = moved.map { abs(ApexProtocol.signedOnStep($0 - soundUnits)) < ApexProtocol.halfStep } ?? false
         let faulty = soundSum ? left.filter { suspicion($0) != .sound } : left
         for (index, action) in open.enumerated() {
             let record = index < faulty.count ? faulty[index] : nil
@@ -206,7 +206,7 @@ public final class BolusReconciliation {
         }
         var unplaced = 0.0
         if let moved {
-            let gap = ApexProtocol.onStep(moved - rows.reduce(0.0) { $0 + $1.units })
+            let gap = ApexProtocol.signedOnStep(moved - rows.reduce(0.0) { $0 + $1.units })
             if abs(gap) >= ApexProtocol.halfStep { unplaced = spread(rows, gap: gap, moved: moved) }
         }
         middleOfWindow(rows, added, endMs: comparedAtMs)

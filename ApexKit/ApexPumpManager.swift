@@ -36,6 +36,7 @@ public final class ApexPumpManager: DeviceManager {
     private let alarmQueue = DispatchQueue(label: "apex.kit.pumpAlarms")
     var bolusPhase = BolusPhase.none
     var bolusStarted: ((PumpManagerError?) -> Void)?
+    var pendingCancel: ((PumpManagerResult<DoseEntry?>) -> Void)?
     var bolusProgress: ApexBolusProgress?
     var mustProvideBLEHeartbeat = false
     private var lastStatus: PumpManagerStatus?
@@ -90,6 +91,7 @@ public final class ApexPumpManager: DeviceManager {
         }
         rows.scheduledRate = { [weak self] in self?.driver.pumpState.scheduledBasalRate ?? 0.0 }
         rows.insulinType = { [weak self] in self?.insulinType }
+        rows.bolusIsSlow = { [weak self] in self?.driver.pumpState.bolusIsSlow ?? true }
         alerts.issue = { [weak self] alert in
             self?.pumpDelegate.notify { delegate in
                 Task { @MainActor in await delegate?.issueAlert(alert) }
@@ -361,7 +363,8 @@ public final class ApexPumpManager: DeviceManager {
         )
         return PumpManagerStatus(
             timeZone: TimeZone.current, device: device, pumpBatteryChargeRemaining: pump.batteryPercent.map { Double($0) / 100.0 },
-            basalDeliveryState: basal, bolusState: bolus, insulinType: insulinType
+            basalDeliveryState: basal, bolusState: bolus, insulinType: insulinType,
+            deliveryIsUncertain: driver.deliveryIsUncertain
         )
     }
 

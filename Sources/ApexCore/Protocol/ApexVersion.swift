@@ -24,9 +24,19 @@ public struct ApexVersion: Equatable {
         protocolMajor > major || (protocolMajor == major && protocolMinor >= minor)
     }
 
-    /// True when the driver works with this pump: protocol 4.10 or newer. From it on the pump gives the
-    /// daily statistics and the temporary basal marks, and the account rests on them.
-    public var supported: Bool { protocolAtLeast(4, 10) }
+    /// The least minor of protocol 4 the driver works with.
+    public static let minimumProtocolMinor = 10
+    /// The most minor of protocol 4 the driver works with.
+    public static let maximumProtocolMinor = 12
+
+    /// True when the driver works with this pump: protocol 4.10, 4.11, or 4.12 only. From 4.10 on the pump
+    /// gives the daily statistics and the temporary basal marks, and the account rests on them. A newer
+    /// protocol is not supported: the driver does not know what it changed.
+    public var supported: Bool {
+        protocolMajor == 4
+            && protocolMinor >= Self.minimumProtocolMinor
+            && protocolMinor <= Self.maximumProtocolMinor
+    }
 
     /// True when the pump answers Status V2 (0x0C): protocol 4.11 or newer. A 4.10 pump never answers it,
     /// so it is not asked; its battery comes from Status V1, in quarters.

@@ -26,12 +26,20 @@ public final class BolusAccount {
 
     /// The pump accepted a bolus of ours at `acceptedAtMs`: it gets its cell, with the place the journal
     /// stood at by the records kept at the last heartbeat, and the row that goes to the host app at once.
-    public func commandAccepted(acceptedAtMs: Int, units: Double, type: String) -> (action: Action, row: HostWrite.EarlyBolus) {
-        var action = Action(acceptedAtMs: acceptedAtMs, amount: units, type: type, journalTopSeq: BolusCells(store, serial).topSeq())
+    public func commandAccepted(acceptedAtMs: Int, units: Double, type: String, uncertain: Bool = false) -> (action: Action, row: HostWrite.EarlyBolus) {
+        var action = Action(
+            acceptedAtMs: acceptedAtMs, amount: units, type: type, journalTopSeq: BolusCells(store, serial).topSeq(),
+            uncertain: uncertain
+        )
         let cell = store.putCell(serial, BolusCell(action: action, inHost: true))
         // The picture carries the id of its cell from here on.
         action = cell.action ?? action
-        return (action, HostWrite.EarlyBolus(tempId: action.tempId, timestampMs: acceptedAtMs, amountUnits: units, type: type))
+        return (action, HostWrite.EarlyBolus(tempId: action.tempId, timestampMs: acceptedAtMs, amountUnits: units, type: type, uncertain: uncertain))
+    }
+
+    /// An open bolus of ours is unconfirmed: the pump may hold it, and only the reconciliation settles it.
+    public func hasUncertainDelivery() -> Bool {
+        openActions().contains { $0.uncertain }
     }
 
     /// The pump reported `seenUnits` delivered of our running bolus in a progress frame.
@@ -69,6 +77,7 @@ public final class BolusAccount {
     /// The row of our bolus set to what the pump showed, when its last word was seen and it gave less than
     /// ordered; nil otherwise: the row stays at the ordered dose until the reconciliation.
     public func seenRow(_ action: Action) -> HostWrite.Bolus? {
+        guard !action.uncertain else { return nil }
         guard let seen = action.seenUnits else { return nil }
         // A completion frame with no dose in it and no progress frame before: nothing was seen.
         if action.frames == 0 && seen <= 0.0 { return nil }

@@ -1,9 +1,11 @@
 /// Rounding to the nearest whole number, a half going up. Doses must be rounded, never cut:
-/// 1.15 / 0.025 is 45.999... in a Double.
+/// 1.15 / 0.025 is 45.999... in a Double. A value the wire cannot carry, a NaN, an infinity or one
+/// too large for a whole number, has none.
 enum Rounding {
 
-    static func nearest(_ value: Double) -> Int {
-        Int((value + 0.5).rounded(.down))
+    static func nearest(_ value: Double) -> Int? {
+        let rounded = (value + 0.5).rounded(.down)
+        return Int(exactly: rounded)
     }
 }
 

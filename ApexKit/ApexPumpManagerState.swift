@@ -82,6 +82,7 @@ struct ApexManagerState: Codable, Equatable {
     var pumpRegisteredAtMs = 0
     var maxBolusUnits = 0.0
     var maxBasalRate = 0.0
+    var limitsKnown = false
     var insulinType: Int?
     var onboarded = false
     var rows: [Row] = []
@@ -107,7 +108,7 @@ struct ApexManagerState: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, serialNumber, pumpAddress, btPassword, btPasswordAlternate
         case heartbeatPeriod, alarmDuration, traceEnabled, pumpRegisteredAtMs
-        case maxBolusUnits, maxBasalRate, insulinType, onboarded
+        case maxBolusUnits, maxBasalRate, limitsKnown, insulinType, onboarded
         case rows, runningTbr, accountOpen, activePumpAlarmCodes
     }
 
@@ -133,6 +134,7 @@ struct ApexManagerState: Codable, Equatable {
         pumpRegisteredAtMs = try c.decodeIfPresent(Int.self, forKey: .pumpRegisteredAtMs) ?? 0
         maxBolusUnits = try c.decodeIfPresent(Double.self, forKey: .maxBolusUnits) ?? 0
         maxBasalRate = try c.decodeIfPresent(Double.self, forKey: .maxBasalRate) ?? 0
+        limitsKnown = try c.decodeIfPresent(Bool.self, forKey: .limitsKnown) ?? false
         insulinType = try c.decodeIfPresent(Int.self, forKey: .insulinType)
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
         rows = try c.decodeIfPresent([Row].self, forKey: .rows) ?? []
@@ -214,6 +216,34 @@ final class ApexManagerSettings: ApexPreferences {
     var pumpAddress: String { state.pumpAddress }
     var maxBolusUnits: Double { state.maxBolusUnits }
     var maxBasalRate: Double { state.maxBasalRate }
+
+    /// The app knows both limits, and they are values the pump can carry: a state whose flag survived
+    /// but whose sanitized pair is zero is not known, and neither is a positive value below the pump's
+    /// half step, which would round to a zero limit on the wire.
+    var limitsKnown: Bool {
+        state.limitsKnown &&
+            state.maxBolusUnits.isFinite && state.maxBolusUnits >= ApexProtocol.halfStep &&
+            state.maxBolusUnits <= ApexProtocol.maximumBolusUnits &&
+            state.maxBasalRate.isFinite && state.maxBasalRate >= ApexProtocol.halfStep &&
+            state.maxBasalRate <= ApexProtocol.maximumBolusUnits
+    }
+
+    /// Keep a pair of limits that the pump can carry; a nil or invalid value leaves the stored pair
+    /// alone, and a known pair stays known.
+    @discardableResult
+    func applyLimits(maxBolusUnits: Double?, maxBasalRate: Double?) -> Bool {
+        guard let bolus = maxBolusUnits, bolus.isFinite, bolus >= ApexProtocol.halfStep,
+              bolus <= ApexProtocol.maximumBolusUnits,
+              let basal = maxBasalRate, basal.isFinite, basal >= ApexProtocol.halfStep,
+              basal <= ApexProtocol.maximumBolusUnits
+        else { return limitsKnown }
+        update { state in
+            state.maxBolusUnits = bolus
+            state.maxBasalRate = basal
+            state.limitsKnown = true
+        }
+        return true
+    }
 
     /// The basal is written as the commands ordered it: the app does not let a pump take rows out again.
     var exactBasal: String { ExactBasalMode.off.rawValue }

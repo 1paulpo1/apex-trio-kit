@@ -13,7 +13,7 @@ public enum ApexStamp {
 
     /// True when the pump on the link writes its stamps as decimal digits. Set when the version is read,
     /// on the queue of the exchange, and read there.
-    public static var digits = false
+    @Atomic public static var digits = false
 
     /// Six bytes at `responseDataOffset` as whole seconds on a UTC calendar: the pump's wall clock as a key.
     public static func clockSeconds(_ frame: ApexResponseFrame, _ responseDataOffset: Int) -> Int {

@@ -3,23 +3,36 @@ import XCTest
 
 final class BolusDeliverySeamTests: XCTestCase {
 
-    func testSilenceWithoutProgressUsesTheInjectedWaitAndIsNotSent() {
+    func testSilenceWithoutProgressIsUncertainAtTheOrderedDose() {
         let time = TestTime()
         let port = ScriptedCommandPort()
-        port.answer = .none
+        port.answerForOpcode = { opcode in
+            opcode == ApexProtocol.ControlOpcode.cancelBolus ? .accepted : .none
+        }
         let delivery = ApexBolusDelivery(
             CollectingLog(), time, port,
             timing: ApexBolusTiming(firstProgressWaitMs: 100, pollMs: 10)
         )
+        var uncertainAt: [Int] = []
+        let sentAt = time.nowMs()
 
         let outcome = delivery.bolus(
             units: 1.0, durationMs: 60_000,
-            onAccepted: { _ in }, onProgress: { _ in }, onHeartbeat: { _ in }
+            onAccepted: { _ in XCTFail("silence is not acceptance") },
+            onUncertain: { uncertainAt.append($0) },
+            onProgress: { _ in XCTFail("nothing was reported") },
+            onHeartbeat: { _ in }
         )
 
-        XCTAssertEqual(outcome, .notSent)
-        XCTAssertEqual(time.uptimeMs() - 1_000_000, 100, "the loop must use the injected wait, not five seconds")
-        XCTAssertEqual(port.commands.map { $0.opcode }, [ApexProtocol.ControlOpcode.bolus])
+        XCTAssertEqual(uncertainAt, [sentAt])
+        guard case let .uncertain(delivered) = outcome else { return XCTFail("expected uncertainty") }
+        XCTAssertTrue(delivered.cancelled)
+        XCTAssertFalse(delivered.completed)
+        XCTAssertEqual(time.uptimeMs() - 1_000_000, 100)
+        XCTAssertEqual(
+            port.commands.map { $0.opcode },
+            [ApexProtocol.ControlOpcode.bolus, ApexProtocol.ControlOpcode.cancelBolus]
+        )
     }
 
     func testProgressInsideTheSilenceWindowIsFollowedAsAccepted() {
@@ -39,10 +52,75 @@ final class BolusDeliverySeamTests: XCTestCase {
 
         let outcome = delivery.bolus(
             units: 1.0, durationMs: 60_000,
-            onAccepted: { _ in }, onProgress: { _ in }, onHeartbeat: { _ in }
+            onAccepted: { _ in },
+            onUncertain: { _ in XCTFail("progress is acceptance") },
+            onProgress: { _ in }, onHeartbeat: { _ in }
         )
 
         XCTAssertEqual(outcome, .delivered(.init(reportedUnits: 1.0, completed: true, frames: 1)))
         XCTAssertEqual(time.uptimeMs(), 1_000_000, "a completion frame ends the watch at once")
+    }
+
+    func testAStopRequestSendsTheCancelFromTheLoopAndEndsOnItsAcceptance() {
+        let time = TestTime()
+        let port = ScriptedCommandPort()
+        port.answerForOpcode = { opcode in
+            opcode == ApexProtocol.ControlOpcode.cancelBolus ? .accepted : .accepted
+        }
+        let delivery = ApexBolusDelivery(
+            CollectingLog(), time, port,
+            timing: ApexBolusTiming(firstProgressWaitMs: 100, pollMs: 10)
+        )
+        port.onSendOpcode = { opcode in
+            if opcode == ApexProtocol.ControlOpcode.bolus { delivery.requestStop() }
+        }
+
+        let outcome = delivery.bolus(
+            units: 1.0, durationMs: 60_000,
+            onAccepted: { _ in }, onProgress: { _ in }, onHeartbeat: { _ in }
+        )
+
+        XCTAssertEqual(
+            port.commands.map { $0.opcode },
+            [ApexProtocol.ControlOpcode.bolus, ApexProtocol.ControlOpcode.cancelBolus]
+        )
+        guard case let .delivered(delivered) = outcome else { return XCTFail("expected a delivered bolus") }
+        XCTAssertTrue(delivered.cancelled)
+        XCTAssertTrue(delivered.cancelPressed)
+        XCTAssertEqual(delivered.reportedUnits, 0)
+        XCTAssertEqual(time.uptimeMs(), 1_000_000, "the cancel is the pump's answer, not a sleep")
+    }
+
+    func testAStopRequestBeforeTheBolusIsSentSendsNothing() {
+        let time = TestTime()
+        let port = ScriptedCommandPort()
+        let delivery = ApexBolusDelivery(CollectingLog(), time, port)
+
+        XCTAssertFalse(delivery.requestStop())
+        let outcome = delivery.bolus(
+            units: 1.0, durationMs: 60_000,
+            onAccepted: { _ in XCTFail("nothing was accepted") }, onProgress: { _ in }, onHeartbeat: { _ in }
+        )
+
+        XCTAssertEqual(outcome, .cancelledBeforeSend)
+        XCTAssertTrue(port.commands.isEmpty)
+        XCTAssertEqual(time.uptimeMs(), 1_000_000)
+    }
+
+    func testAClearStopRequestDoesNotCancelTheNextBolus() {
+        let time = TestTime()
+        let port = ScriptedCommandPort()
+        port.answer = .accepted
+        let delivery = ApexBolusDelivery(CollectingLog(), time, port)
+
+        XCTAssertFalse(delivery.requestStop())
+        delivery.clearStopRequest()
+        let outcome = delivery.bolus(
+            units: 1.0, durationMs: 1,
+            onAccepted: { _ in }, onProgress: { _ in }, onHeartbeat: { _ in }
+        )
+
+        XCTAssertNotEqual(outcome, .cancelledBeforeSend)
+        XCTAssertEqual(port.commands.first?.opcode, ApexProtocol.ControlOpcode.bolus)
     }
 }

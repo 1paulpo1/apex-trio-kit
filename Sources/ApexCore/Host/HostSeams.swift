@@ -68,6 +68,10 @@ public protocol ApexPreferences: AnyObject {
     /// The most the user allows as one bolus, U, and as a basal rate, U/h, in the host app.
     var maxBolusUnits: Double { get }
     var maxBasalRate: Double { get }
+
+    /// Whether both limits were synced from the host app and are values the pump can carry: the pump's
+    /// own limits are written only then.
+    var limitsKnown: Bool { get }
 }
 
 /// What the driver tells the user about, apart from the notices of the account, see `NoticeKind`.

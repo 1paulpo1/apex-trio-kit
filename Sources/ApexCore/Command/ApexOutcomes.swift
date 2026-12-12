@@ -1,12 +1,20 @@
 /// What became of a bolus command.
 public enum ApexBolusOutcome: Equatable {
 
+    /// The user cancelled before the bolus was sent: nothing was sent.
+    case cancelledBeforeSend
+
     /// The pump refused the command: nothing was delivered.
     case refused
 
-    /// The command never reached the pump, or it never answered and sent no progress frames: nothing
-    /// is known to be delivered, and no row is made.
+    /// The command never reached the pump: nothing is known to be delivered, and no row is made. A
+    /// command that was sent but never answered and sent no progress frames is a different fact:
+    /// it may have been delivered, see `uncertain`.
     case notSent
+
+    /// The pump did not answer the bolus command and sent no progress frames: it may have taken
+    /// the bolus all the same, so the delivery stays uncertain until it is settled from the record.
+    case uncertain(Delivered)
 
     /// The pump accepted the bolus and it was followed to its end.
     case delivered(Delivered)
@@ -107,18 +115,22 @@ public enum AwaitResult {
 ///   0.15 U, B / 0.1 of them. Only the first 20 s of such a bolus were seen; its length was not measured.
 public enum BolusTiming {
 
-    /// From the pump's acceptance to the last portion of a bolus of `units`, milliseconds.
+    /// From the pump's acceptance to the last portion of a bolus of `units`, milliseconds. A dose that
+    /// is not a number, or none at all, has no portions and so no duration.
     public static func durationMs(units: Double, slowSpeed: Bool) -> Int {
-        let rest = portions(units) - 1
+        let count = portions(units)
+        if count == 0 { return 0 }
+        let rest = max(0, count - 1)
         return slowSpeed ? slowFirstMs + rest * slowPortionMs : firstMs + rest * portionMs
     }
 
     /// How many portions a bolus of `units` goes in: `maxPortions` at most while the dose fits in them at 0.1 U.
     public static func portions(_ units: Double) -> Int {
-        if units < 1.0 - ApexProtocol.halfStep { return Rounding.nearest(units / 0.025) }
-        if units <= 7.5 + ApexProtocol.halfStep { return Rounding.nearest(units / 0.05) }
+        guard units.isFinite, units > 0 else { return 0 }
+        if units < 1.0 - ApexProtocol.halfStep { return Rounding.nearest(units / 0.025) ?? 0 }
+        if units <= 7.5 + ApexProtocol.halfStep { return Rounding.nearest(units / 0.05) ?? 0 }
         if units <= 15.0 + ApexProtocol.halfStep { return maxPortions }
-        return Rounding.nearest(units / 0.1)
+        return Rounding.nearest(units / 0.1) ?? 0
     }
 
     /// With no completion frame, the state "a bolus runs" lasts this much past the last portion: the record is written by then.

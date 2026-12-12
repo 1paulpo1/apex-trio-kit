@@ -1,4 +1,5 @@
 import XCTest
+import ApexCore
 @testable import ApexKit
 
 final class ApexManagerStateTests: XCTestCase {
@@ -32,6 +33,44 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertFalse(state.rows[0].waits)
     }
 
+    func testLegacyStateHasUnknownLimits() throws {
+        let state = try XCTUnwrap(managerState(rawJSON: #"{"serialNumber":"12345678"}"#))
+        XCTAssertFalse(state.limitsKnown)
+    }
+
+    func testApplyLimitsNeedsTwoPositiveFiniteValues() {
+        let settings = ApexManagerSettings(ApexManagerState())
+
+        XCTAssertFalse(settings.applyLimits(maxBolusUnits: 6.0, maxBasalRate: nil))
+        XCTAssertFalse(settings.limitsKnown)
+
+        XCTAssertFalse(settings.applyLimits(maxBolusUnits: .nan, maxBasalRate: 2.5))
+        XCTAssertFalse(settings.limitsKnown)
+
+        XCTAssertTrue(settings.applyLimits(maxBolusUnits: 6.0, maxBasalRate: 2.5))
+        XCTAssertTrue(settings.limitsKnown)
+
+        XCTAssertTrue(settings.applyLimits(maxBolusUnits: .infinity, maxBasalRate: nil))
+        XCTAssertTrue(settings.limitsKnown)
+        XCTAssertEqual(settings.maxBolusUnits, 6.0)
+        XCTAssertEqual(settings.maxBasalRate, 2.5)
+
+        XCTAssertTrue(settings.applyLimits(maxBolusUnits: .greatestFiniteMagnitude, maxBasalRate: 2.5))
+        XCTAssertTrue(settings.limitsKnown)
+        XCTAssertEqual(settings.maxBolusUnits, 6.0)
+        XCTAssertEqual(settings.maxBasalRate, 2.5)
+    }
+
+    func testApplyLimitsNeedsAWholeStep() {
+        let settings = ApexManagerSettings(ApexManagerState())
+
+        XCTAssertFalse(settings.applyLimits(maxBolusUnits: ApexProtocol.doseScale / 4, maxBasalRate: 2.5))
+        XCTAssertFalse(settings.limitsKnown)
+
+        XCTAssertFalse(settings.applyLimits(maxBolusUnits: 6.0, maxBasalRate: ApexProtocol.doseScale / 4))
+        XCTAssertFalse(settings.limitsKnown)
+    }
+
     func testARoundTripPreservesEveryField() throws {
         var state = ApexManagerState()
         state.schemaVersion = ApexManagerState.currentSchemaVersion
@@ -45,6 +84,7 @@ final class ApexManagerStateTests: XCTestCase {
         state.pumpRegisteredAtMs = 42
         state.maxBolusUnits = 6.5
         state.maxBasalRate = 2.75
+        state.limitsKnown = true
         state.insulinType = 3
         state.onboarded = true
         state.rows = [.init(syncId: "a", atMs: 10, units: 1.25, key: 9, waits: true)]
@@ -54,6 +94,7 @@ final class ApexManagerStateTests: XCTestCase {
 
         let raw = state.rawState
         let decoded = try XCTUnwrap(ApexManagerState(rawState: raw))
+        XCTAssertTrue(decoded.limitsKnown)
         XCTAssertEqual(decoded, state)
     }
 

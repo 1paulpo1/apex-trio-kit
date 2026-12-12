@@ -23,6 +23,11 @@ final class TestLink: ApexLink {
     var linkUpAtMs = 0
     var passwordOK = true
     var acceptsWrite = true
+    enum Reply {
+        case bytes([UInt8])
+        case silence
+    }
+    var replyScript: [Reply] = []
     /// Answers handed to the exchange, in turn, from the write that carries the request.
     var replies: [[UInt8]] = []
     private(set) var writes: [[UInt8]] = []
@@ -32,7 +37,14 @@ final class TestLink: ApexLink {
     func write(_ bytes: [UInt8]) -> Bool {
         writes.append(bytes)
         guard isConnected && acceptsWrite else { return false }
-        if !replies.isEmpty { listener?.onDataReceived(replies.removeFirst()) }
+        if !replyScript.isEmpty {
+            switch replyScript.removeFirst() {
+            case let .bytes(bytes): listener?.onDataReceived(bytes)
+            case .silence: break
+            }
+        } else if !replies.isEmpty {
+            listener?.onDataReceived(replies.removeFirst())
+        }
         return true
     }
 
@@ -83,6 +95,7 @@ final class TestPreferences: ApexPreferences {
     var refillEvent = false
     var maxBolusUnits = 6.0
     var maxBasalRate = 2.5
+    var limitsKnown = false
 }
 
 /// A clock a test moves by hand: a sleep moves it on and returns at once.
