@@ -102,4 +102,33 @@ final class ApexManagerStateTests: XCTestCase {
         let json = #"{"schemaVersion":99,"serialNumber":"12345678"}"#
         XCTAssertNil(managerState(rawJSON: json))
     }
+
+    func testForgetPumpClearsSecretsAndIdentifiers() {
+        let passwords = ApexMemoryPasswordStore()
+        var state = ApexManagerState()
+        state.serialNumber = "12345678"
+        state.pumpAddress = "PUMP-UUID"
+        state.insulinType = 1
+        state.maxBolusUnits = 6.0
+        state.maxBasalRate = 2.5
+        state.limitsKnown = true
+        state.accountOpen = true
+        let manager = ApexPumpManager(state: state, passwords: passwords)
+        manager.settings.btPassword = "654321"
+        manager.settings.btPasswordAlternate = "111111"
+        XCTAssertEqual(passwords.password(forSerial: "12345678", alternate: false), "654321")
+
+        manager.forgetPump()
+
+        XCTAssertNil(passwords.password(forSerial: "12345678", alternate: false))
+        XCTAssertNil(passwords.password(forSerial: "12345678", alternate: true))
+        let raw = manager.settings.state.rawState["state"] as? String ?? ""
+        XCTAssertFalse(raw.contains("654321"), raw)
+        XCTAssertFalse(raw.contains("12345678"), raw)
+        XCTAssertFalse(raw.contains("PUMP-UUID"), raw)
+        XCTAssertEqual(manager.settings.state.serialNumber, "")
+        XCTAssertFalse(manager.settings.state.onboarded)
+        XCTAssertFalse(manager.settings.state.limitsKnown)
+        XCTAssertFalse(manager.settings.state.accountOpen)
+    }
 }

@@ -24,6 +24,7 @@ extension ApexPumpManager {
                 guard let self else { return }
                 self.link.onPasswordRefused = nil
                 if answered {
+                    self.store.activatePump(serial)
                     self.settings.update { $0.onboarded = true }
                     self.startDriver()
                     done(nil)

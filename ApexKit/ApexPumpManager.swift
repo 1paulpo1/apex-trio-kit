@@ -142,8 +142,12 @@ public final class ApexPumpManager: DeviceManager {
         refreshStatus()
     }
 
-    /// The pump is let go for good: the link is dropped and what the driver kept of the pump is forgotten.
+    /// The pump is let go for good, in an order nothing can undo: the alarms are cleared with the
+    /// sync that issues them, the watch and the link go before the state is emptied, the passwords
+    /// are deleted while the serial they belong to is still the current one, and the store forgets
+    /// the pump last, so a write already under way lands nowhere and cannot resurrect it.
     func forgetPump() {
+        let serial = settings.state.serialNumber
         alarmQueue.sync {
             settings.update { state in
                 state.onboarded = false
@@ -156,7 +160,22 @@ public final class ApexPumpManager: DeviceManager {
         watch?.cancel()
         watch = nil
         link.release("pump removed")
-        store.forgetPump(settings.state.serialNumber)
+        settings.deletePasswords()
+        settings.update { state in
+            state.onboarded = false
+            state.activePumpAlarmCodes = []
+            state.rows = []
+            state.runningTbr = nil
+            state.serialNumber = ""
+            state.pumpAddress = ""
+            state.insulinType = nil
+            state.maxBolusUnits = 0.0
+            state.maxBasalRate = 0.0
+            state.limitsKnown = false
+            state.accountOpen = false
+        }
+        driver.pumpState.reset()
+        store.forgetPump(serial)
         lock.lock()
         lastSuspended = nil
         lock.unlock()
