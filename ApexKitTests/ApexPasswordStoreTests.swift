@@ -7,6 +7,15 @@ private final class ApexFailingPasswordStore: ApexPasswordStore {
     func deletePasswords(forSerial: String) {}
 }
 
+/// Reads come from the backing memory store, writes always fail: a stale entry stays stored
+/// while the new value is held only as the in-state fallback.
+private final class ApexStalePasswordStore: ApexPasswordStore {
+    let backing = ApexMemoryPasswordStore()
+    func password(forSerial serial: String, alternate: Bool) -> String? { backing.password(forSerial: serial, alternate: alternate) }
+    func setPassword(_ password: String, forSerial: String, alternate: Bool) -> Bool { false }
+    func deletePasswords(forSerial serial: String) { backing.deletePasswords(forSerial: serial) }
+}
+
 final class ApexPasswordStoreTests: XCTestCase {
 
     func testTheMemoryStoreKeepsPrimaryAndAlternateApart() {
@@ -49,6 +58,28 @@ final class ApexPasswordStoreTests: XCTestCase {
         XCTAssertEqual(settings.btPassword, "654321")
         let json = settings.state.rawState["state"] as? String ?? ""
         XCTAssertFalse(json.contains("654321"), json)
+    }
+
+    func testANewerFallbackShadowsAStaleStoredPassword() {
+        let stale = ApexStalePasswordStore()
+        XCTAssertTrue(stale.backing.setPassword("111111", forSerial: "12345678", alternate: false))
+        XCTAssertTrue(stale.backing.setPassword("222222", forSerial: "12345678", alternate: true))
+        var state = ApexManagerState()
+        state.serialNumber = "12345678"
+        let settings = ApexManagerSettings(state, passwords: stale)
+
+        // With an empty state field the stored value is the password, as before.
+        XCTAssertEqual(settings.btPassword, "111111")
+        XCTAssertEqual(settings.btPasswordAlternate, "222222")
+
+        // The writes fail, so the new passwords live only in the state — and must win
+        // over the stale stored entries they replace.
+        settings.btPassword = "654321"
+        settings.btPasswordAlternate = "333333"
+
+        XCTAssertEqual(stale.backing.password(forSerial: "12345678", alternate: false), "111111")
+        XCTAssertEqual(settings.btPassword, "654321")
+        XCTAssertEqual(settings.btPasswordAlternate, "333333")
     }
 
     func testAFailedMigrationKeepsThePasswordUntilItSucceeds() throws {

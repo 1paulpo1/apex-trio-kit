@@ -33,7 +33,8 @@ final class ApexKeychainPasswordStore: ApexPasswordStore {
     func setPassword(_ password: String, forSerial serial: String, alternate: Bool) -> Bool {
         guard !serial.isEmpty else { return false }
         let base = baseQuery(serial: serial, alternate: alternate)
-        SecItemDelete(base as CFDictionary)
+        let deleteStatus = SecItemDelete(base as CFDictionary)
+        guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else { return false }
         guard !password.isEmpty else { return false }
         var query = base
         query[kSecValueData as String] = Data(password.utf8)

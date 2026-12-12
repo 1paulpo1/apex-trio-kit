@@ -150,6 +150,9 @@ public final class ApexPumpManager: DeviceManager {
     /// is safe from `deinit`.
     func teardown() {
         lock.lock()
+        pairingGeneration += 1
+        pairingSnapshot = nil
+        pairingDone = nil
         let timer = watch
         watch = nil
         lock.unlock()

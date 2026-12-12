@@ -49,6 +49,10 @@ extension ApexPumpManager {
             state.serialNumber = serial
             state.insulinType = insulin?.rawValue
             state.pumpRegisteredAtMs = ApexHostRows.nowMs()
+            // Cleared here so an interim save cannot carry the previous pump's pending password
+            // under the attempted serial; the setters below re-establish the attempted values.
+            state.btPassword = ""
+            state.btPasswordAlternate = ""
         }
         settings.btPassword = password
         settings.btPasswordAlternate = ""

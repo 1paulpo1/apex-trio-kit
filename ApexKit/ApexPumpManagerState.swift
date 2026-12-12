@@ -310,11 +310,16 @@ final class ApexManagerSettings: ApexPreferences {
 
     /// The stored password for the current serial when there is one, else the password still
     /// held in the state (a migration whose write failed, or no serial to store under yet).
+    /// A non-empty state field is newer than any stored value — the setter clears it on success,
+    /// so it is only non-empty when the last write failed — and wins over the store. This revises
+    /// the spec's getter-priority settlement: the store-first rule shadowed a newer fallback
+    /// after a failed write left a stale entry behind.
     private func storedPassword(alternate: Bool) -> String {
         lock.lock()
         let serial = value.serialNumber
         let fallback = alternate ? value.btPasswordAlternate : value.btPassword
         lock.unlock()
+        if !fallback.isEmpty { return fallback }
         guard !serial.isEmpty, let stored = passwords.password(forSerial: serial, alternate: alternate) else {
             return fallback
         }
