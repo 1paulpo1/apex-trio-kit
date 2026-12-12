@@ -252,39 +252,3 @@ final class ApexManagerLog: ApexLog {
 
     private static let linesKept = 800
 }
-
-/// The driver's store on disk: the store in memory, written to one file after every kept change.
-enum ApexStoreFile {
-
-    private static var url: URL? {
-        guard let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
-        let kit = folder.appendingPathComponent("ApexKit", isDirectory: true)
-        try? FileManager.default.createDirectory(at: kit, withIntermediateDirectories: true)
-        return kit.appendingPathComponent("store.json")
-    }
-
-    /// The store with what the file holds; an empty one when there is no file yet or it cannot be read.
-    static func open(_ log: ApexLog) -> MemoryStore {
-        var contents = MemoryStore.Contents()
-        if let url, let data = try? Data(contentsOf: url) {
-            if let read = try? JSONDecoder().decode(MemoryStore.Contents.self, from: data) {
-                contents = read
-            } else {
-                log.error("Apex: the driver's store on disk cannot be read, starting from nothing")
-            }
-        }
-        let store = MemoryStore(contents)
-        let queue = DispatchQueue(label: "apex.kit.store")
-        store.onKept = { kept in
-            queue.async {
-                guard let url, let data = try? JSONEncoder().encode(kept) else { return }
-                do {
-                    try data.write(to: url, options: .atomic)
-                } catch {
-                    log.error("Apex: the driver's store was not written to disk, \(error.localizedDescription)")
-                }
-            }
-        }
-        return store
-    }
-}
