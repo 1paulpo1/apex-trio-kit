@@ -65,7 +65,7 @@ extension ApexPumpManager: PumpManager {
     // Bolus
 
     public func estimatedDuration(toBolus units: Double) -> TimeInterval {
-        let slow = driver.pumpState.settings?.lowBolusSpeed ?? false
+        let slow = driver.pumpState.bolusIsSlow
         return Double(BolusTiming.durationMs(units: units, slowSpeed: slow)) / 1000.0
     }
 

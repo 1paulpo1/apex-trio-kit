@@ -90,6 +90,7 @@ public final class ApexPumpManager: DeviceManager {
         }
         rows.scheduledRate = { [weak self] in self?.driver.pumpState.scheduledBasalRate ?? 0.0 }
         rows.insulinType = { [weak self] in self?.insulinType }
+        rows.bolusIsSlow = { [weak self] in self?.driver.pumpState.bolusIsSlow ?? true }
         alerts.issue = { [weak self] alert in
             self?.pumpDelegate.notify { delegate in
                 Task { @MainActor in await delegate?.issueAlert(alert) }

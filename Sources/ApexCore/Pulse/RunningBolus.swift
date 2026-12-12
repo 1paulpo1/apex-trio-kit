@@ -47,8 +47,7 @@ public final class RunningBolus {
             trace.event(.state, "bolus_runs_check", ["why": why, "on_air": true, "runs": true])
             return nil
         }
-        // Settings not read yet: the slow speed, the longer pause, is the safe one.
-        let pause = card.settings?.lowBolusSpeed == false ? Self.pauseMs : Self.slowPauseMs
+        let pause = ApexPumpState.bolusIsSlow(card.settings) ? Self.slowPauseMs : Self.pauseMs
         let noBasal = card.status.tbrActive && card.status.tbrRate < ApexProtocol.halfStep
         var values = [card.deliveredTodayUnits]
         let reads = noBasal ? 1 : 2

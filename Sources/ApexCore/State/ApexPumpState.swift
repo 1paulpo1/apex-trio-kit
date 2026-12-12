@@ -170,6 +170,14 @@ public final class ApexPumpState {
     public var activeAlarmCodes: [Int] { statusCard?.status.activeAlarmCodes ?? [] }
     public var settings: ApexSettings? { statusCard?.settings }
 
+    /// Whether a bolus runs at the pump's slow speed, the longer waits. Settings not read yet: the slow
+    /// speed, the safe one.
+    public static func bolusIsSlow(_ settings: ApexSettings?) -> Bool {
+        settings?.lowBolusSpeed != false
+    }
+
+    public var bolusIsSlow: Bool { Self.bolusIsSlow(settings) }
+
     // Views of the last Status V2 report
 
     /// By voltage from Status V2 when the pump has given it; else by the bars of the last Status V1; nil before any status.

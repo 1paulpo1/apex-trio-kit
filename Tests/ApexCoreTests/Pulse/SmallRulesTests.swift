@@ -719,6 +719,18 @@ final class ApexPumpStateTests: XCTestCase {
         XCTAssertEqual(ApexPumpState.slotLabel(1), "00:30")
     }
 
+    func testTheSlowBolusRuleIsSafeBeforeSettingsAreRead() throws {
+        XCTAssertTrue(ApexPumpState.bolusIsSlow(nil))
+
+        var settings = try XCTUnwrap(ApexSettings.decode(
+            parsedFrame(hexToBytes(Frames.statusV1)), alarmDuration: ApexSettings.alarmDurationNormal
+        ))
+        settings.lowBolusSpeed = true
+        XCTAssertTrue(ApexPumpState.bolusIsSlow(settings))
+        settings.lowBolusSpeed = false
+        XCTAssertFalse(ApexPumpState.bolusIsSlow(settings))
+    }
+
     func testResetForgetsTheVersionAndTheStampForm() {
         let state = ApexPumpState()
         state.version = ApexVersion(firmware: [1], protocolMajor: 4, protocolMinor: 10, unknown: [0, 0])

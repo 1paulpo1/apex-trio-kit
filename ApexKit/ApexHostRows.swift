@@ -26,6 +26,8 @@ final class ApexHostRows: HostCarrier, HostHistory {
     /// The basal rate of the pump's schedule now, U/h: a temporary basal in percent is of this rate.
     var scheduledRate: () -> Double = { 0.0 }
     var insulinType: () -> InsulinType? = { nil }
+    /// Whether a bolus runs at the pump's slow speed, for the length of the rows.
+    var bolusIsSlow: () -> Bool = { true }
 
     init(_ settings: ApexManagerSettings, _ log: ApexLog) {
         self.settings = settings
@@ -95,7 +97,7 @@ final class ApexHostRows: HostCarrier, HostHistory {
         if type == Self.priming {
             return NewPumpEvent(date: start, dose: nil, raw: raw, title: "Apex prime \(units) U", type: .prime)
         }
-        let lengthMs = BolusTiming.durationMs(units: units, slowSpeed: false)
+        let lengthMs = BolusTiming.durationMs(units: units, slowSpeed: bolusIsSlow())
         let dose = DoseEntry(
             type: .bolus, startDate: start, endDate: start.addingTimeInterval(Double(lengthMs) / 1000.0), value: units, unit: .units,
             deliveredUnits: final ? units : nil, insulinType: insulinType(), automatic: type == Self.smb, isMutable: !final

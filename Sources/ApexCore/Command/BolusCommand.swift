@@ -71,8 +71,7 @@ public final class BolusCommand {
         let account = BolusAccount(store, serial)
         var action: Action?
         var heartbeatDuringBolus: Int?
-        // Settings not read yet: the slow speed, the longer wait, is the safe one.
-        let slow = pumpState.settings?.lowBolusSpeed != false
+        let slow = pumpState.bolusIsSlow
         let outcome = delivery.bolus(
             units: units,
             durationMs: BolusTiming.durationMs(units: units, slowSpeed: slow),
