@@ -61,7 +61,8 @@ public final class ApexDriver {
 
     public init(
         link: ApexLink, store: ApexStore, preferences: ApexPreferences, notifier: ApexNotifier,
-        carrier: HostCarrier, history: HostHistory, log: ApexLog, time: ApexTime = SystemTime()
+        carrier: HostCarrier, history: HostHistory, log: ApexLog, time: ApexTime = SystemTime(),
+        commandTimeoutMs: Int = ApexConst.commandTimeoutMs
     ) {
         self.link = link
         self.store = store
@@ -71,7 +72,7 @@ public final class ApexDriver {
         self.time = time
         let state = pumpState
         trace = ApexTrace(log, preferences, time)
-        exchange = ApexExchange(log, preferences, link, trace, notifier, time)
+        exchange = ApexExchange(log, preferences, link, trace, notifier, time, commandTimeoutMs: commandTimeoutMs)
         bolusDelivery = ApexBolusDelivery(log, time, exchange)
         let manager = ApexManager(log, preferences, time, state, trace, exchange, bolusDelivery)
         self.manager = manager
