@@ -14,6 +14,28 @@ struct ApexManagerState: Codable, Equatable {
         var units: Double
         var key: Int?
         var waits: Bool
+
+        init(syncId: String, atMs: Int, units: Double, key: Int?, waits: Bool) {
+            self.syncId = syncId
+            self.atMs = atMs
+            self.units = units
+            self.key = key
+            self.waits = waits
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case syncId, atMs, units, key, waits
+        }
+
+        /// A row saved before `key` and `waits` existed reads as keyless and settled.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            syncId = try c.decodeIfPresent(String.self, forKey: .syncId) ?? ""
+            atMs = try c.decodeIfPresent(Int.self, forKey: .atMs) ?? 0
+            units = try c.decodeIfPresent(Double.self, forKey: .units) ?? 0
+            key = try c.decodeIfPresent(Int.self, forKey: .key)
+            waits = try c.decodeIfPresent(Bool.self, forKey: .waits) ?? false
+        }
     }
 
     /// The temporary basal row that runs in the app, as the manager last told it.
@@ -22,7 +44,31 @@ struct ApexManagerState: Codable, Equatable {
         var startMs: Int
         var rate: Double
         var endMs: Int
+
+        init(syncId: String, startMs: Int, rate: Double, endMs: Int) {
+            self.syncId = syncId
+            self.startMs = startMs
+            self.rate = rate
+            self.endMs = endMs
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case syncId, startMs, rate, endMs
+        }
+
+        /// A basal saved with a field missing reads it as nothing rather than failing the state.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            syncId = try c.decodeIfPresent(String.self, forKey: .syncId) ?? ""
+            startMs = try c.decodeIfPresent(Int.self, forKey: .startMs) ?? 0
+            rate = try c.decodeIfPresent(Double.self, forKey: .rate) ?? 0
+            endMs = try c.decodeIfPresent(Int.self, forKey: .endMs) ?? 0
+        }
     }
+
+    /// The schema this state was written with; a build reads only what it knows.
+    static let currentSchemaVersion = 1
+    var schemaVersion = currentSchemaVersion
 
     var serialNumber = ""
     var pumpAddress = ""
@@ -54,6 +100,43 @@ struct ApexManagerState: Codable, Equatable {
         guard let text = rawState["state"] as? String, let data = text.data(using: .utf8),
               let state = try? JSONDecoder().decode(ApexManagerState.self, from: data) else { return nil }
         self = state
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, serialNumber, pumpAddress, btPassword, btPasswordAlternate
+        case heartbeatPeriod, alarmDuration, traceEnabled, pumpRegisteredAtMs
+        case maxBolusUnits, maxBasalRate, insulinType, onboarded
+        case rows, runningTbr, accountOpen, activePumpAlarmCodes
+    }
+
+    /// A state saved before a field existed reads it with the default a fresh state has. A state
+    /// written by a newer build is refused: this build cannot know what it would lose.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
+        guard version <= Self.currentSchemaVersion else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .schemaVersion, in: c,
+                debugDescription: "state schema \(version) is newer than \(Self.currentSchemaVersion)"
+            )
+        }
+        schemaVersion = version
+        serialNumber = try c.decodeIfPresent(String.self, forKey: .serialNumber) ?? ""
+        pumpAddress = try c.decodeIfPresent(String.self, forKey: .pumpAddress) ?? ""
+        btPassword = try c.decodeIfPresent(String.self, forKey: .btPassword) ?? ""
+        btPasswordAlternate = try c.decodeIfPresent(String.self, forKey: .btPasswordAlternate) ?? ""
+        heartbeatPeriod = try c.decodeIfPresent(Int.self, forKey: .heartbeatPeriod) ?? ApexConst.heartbeatPeriodDefault
+        alarmDuration = try c.decodeIfPresent(Int.self, forKey: .alarmDuration) ?? ApexSettings.alarmDurationNormal
+        traceEnabled = try c.decodeIfPresent(Bool.self, forKey: .traceEnabled) ?? true
+        pumpRegisteredAtMs = try c.decodeIfPresent(Int.self, forKey: .pumpRegisteredAtMs) ?? 0
+        maxBolusUnits = try c.decodeIfPresent(Double.self, forKey: .maxBolusUnits) ?? 0
+        maxBasalRate = try c.decodeIfPresent(Double.self, forKey: .maxBasalRate) ?? 0
+        insulinType = try c.decodeIfPresent(Int.self, forKey: .insulinType)
+        onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
+        rows = try c.decodeIfPresent([Row].self, forKey: .rows) ?? []
+        runningTbr = try c.decodeIfPresent(RunningTbr.self, forKey: .runningTbr)
+        accountOpen = try c.decodeIfPresent(Bool.self, forKey: .accountOpen) ?? false
+        activePumpAlarmCodes = try c.decodeIfPresent([Int].self, forKey: .activePumpAlarmCodes)
     }
 
     var rawState: [String: Any] {
