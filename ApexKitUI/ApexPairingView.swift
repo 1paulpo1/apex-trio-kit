@@ -72,6 +72,7 @@ final class ApexPairingModel: ObservableObject {
     func stop() {
         search += 1
         scanner.stop()
+        pumpManager.cancelPairing()
     }
 
     /// How long the pump is looked for: time enough to bring it close and wake its screen.

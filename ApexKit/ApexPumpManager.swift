@@ -37,6 +37,9 @@ public final class ApexPumpManager: DeviceManager {
     var bolusPhase = BolusPhase.none
     var bolusStarted: ((PumpManagerError?) -> Void)?
     var pendingCancel: ((PumpManagerResult<DoseEntry?>) -> Void)?
+    var pairingGeneration = 0
+    var pairingSnapshot: PairingSnapshot?
+    var pairingDone: ((String?) -> Void)?
     var bolusProgress: ApexBolusProgress?
     var mustProvideBLEHeartbeat = false
     private var lastStatus: PumpManagerStatus?
@@ -45,7 +48,7 @@ public final class ApexPumpManager: DeviceManager {
     private var lastReservoir = -1.0
     private var activePumpAlarmCodes: Set<Int> = []
     private var lastSuspended: Bool?
-    private var waitingEvents: [NewPumpEvent] = []
+    var waitingEvents: [NewPumpEvent] = []
     private var started = false
     private var watch: DispatchSourceTimer?
 
