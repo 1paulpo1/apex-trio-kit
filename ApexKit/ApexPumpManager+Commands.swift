@@ -105,6 +105,15 @@ extension ApexPumpManager: PumpManager {
             onProgress: { [weak self] delivered in self?.progress(delivered, of: units) },
             completion: { [weak self] result in self?.bolusEnded(result) }
         )
+        // A cancel that arrived while the phase was `.initiating`, before the driver's
+        // running flag was set, could not be forwarded by `cancelBolus` then. The flag is
+        // set synchronously inside `deliverBolus`, so forward it now if the phase became
+        // `.canceling` in that window.
+        lock.lock()
+        var canceling = false
+        if case .canceling = bolusPhase { canceling = true }
+        lock.unlock()
+        if canceling { driver.requestStopBolus() }
     }
 
     /// The pump accepted our bolus: the app's command is answered, and the bolus runs.
@@ -129,6 +138,8 @@ extension ApexPumpManager: PumpManager {
         lock.lock()
         let answer = bolusStarted
         bolusStarted = nil
+        let cancel = pendingCancel
+        pendingCancel = nil
         bolusPhase = .none
         bolusProgress = nil
         lock.unlock()
@@ -138,16 +149,34 @@ extension ApexPumpManager: PumpManager {
         } else {
             answer?(Self.error(result.failure, otherwise: "the bolus was not delivered"))
         }
+        if let cancel {
+            if result.cancelWasConfirmed {
+                cancel(.success(nil))
+            } else {
+                cancel(.failure(Self.error(result.failure, otherwise: "the bolus was not cancelled")))
+            }
+        }
         refreshStatus()
     }
 
     /// Stop our bolus. What the pump delivered is in the row the driver writes when the bolus ends.
     public func cancelBolus(completion: @escaping (PumpManagerResult<DoseEntry?>) -> Void) {
         lock.lock()
-        if case .running = bolusPhase { bolusPhase = .canceling }
+        guard case .none = bolusPhase else {
+            if pendingCancel != nil {
+                lock.unlock()
+                completion(.failure(.deviceState(ApexKitError("a cancel of this bolus is already waiting for the pump"))))
+                return
+            }
+            pendingCancel = completion
+            bolusPhase = .canceling
+            let active = driver.bolusCommandActive
+            lock.unlock()
+            if active { driver.requestStopBolus() }
+            refreshStatus()
+            return
+        }
         lock.unlock()
-        driver.stopBolus()
-        refreshStatus()
         completion(.success(nil))
     }
 

@@ -71,4 +71,54 @@ final class BolusCommandTests: XCTestCase {
         XCTAssertEqual(result.deliveredUnits, 0)
         XCTAssertTrue(bench.port.commands.isEmpty)
     }
+
+    func testACancelBeforeTheQueuedBolusStartsSendsNothing() {
+        let bench = BolusCommandBench()
+        XCTAssertFalse(bench.delivery.requestStop())
+
+        let result = bench.command.deliver(asked: 1.0, type: "NORMAL", serial: "12345678")
+
+        XCTAssertEqual(result.failure, .bolusCancelled)
+        XCTAssertFalse(result.enacted)
+        XCTAssertTrue(result.cancelPressed)
+        XCTAssertTrue(result.cancelWasConfirmed)
+        XCTAssertTrue(bench.port.commands.isEmpty)
+        XCTAssertTrue(bench.store.cells("12345678").isEmpty)
+    }
+
+    func testACancelAcceptedByThePumpIsReportedAsConfirmed() {
+        let bench = BolusCommandBench()
+        bench.port.answerForOpcode = { _ in .accepted }
+        bench.port.onSendOpcode = { opcode in
+            if opcode == ApexProtocol.ControlOpcode.bolus { bench.delivery.requestStop() }
+        }
+
+        let result = bench.command.deliver(asked: 1.0, type: "NORMAL", serial: "12345678")
+
+        XCTAssertTrue(result.cancelPressed)
+        XCTAssertTrue(result.cancelAccepted)
+        XCTAssertTrue(result.cancelWasConfirmed)
+        XCTAssertTrue(result.enacted)
+    }
+
+    func testACancelIsConfirmedOnlyByThePumpOrTheEndOfTheBolus() {
+        XCTAssertTrue(BolusCommand.Result(
+            success: false, enacted: false, deliveredUnits: 0, failure: .bolusCancelled, cancelPressed: true
+        ).cancelWasConfirmed)
+        XCTAssertTrue(BolusCommand.Result(
+            success: false, enacted: true, deliveredUnits: 0, failure: .bolusShort,
+            cancelPressed: true, cancelAccepted: true
+        ).cancelWasConfirmed)
+        XCTAssertTrue(BolusCommand.Result(
+            success: true, enacted: true, deliveredUnits: 1, failure: nil,
+            cancelPressed: true, completed: true
+        ).cancelWasConfirmed)
+        XCTAssertFalse(BolusCommand.Result(
+            success: false, enacted: true, deliveredUnits: 0, failure: .bolusShort,
+            cancelPressed: true
+        ).cancelWasConfirmed)
+        XCTAssertTrue(BolusCommand.Result(
+            success: true, enacted: true, deliveredUnits: 1, failure: nil
+        ).cancelWasConfirmed)
+    }
 }

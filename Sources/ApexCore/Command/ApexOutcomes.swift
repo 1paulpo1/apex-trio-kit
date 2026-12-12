@@ -1,6 +1,9 @@
 /// What became of a bolus command.
 public enum ApexBolusOutcome: Equatable {
 
+    /// The user cancelled before the bolus was sent: nothing was sent.
+    case cancelledBeforeSend
+
     /// The pump refused the command: nothing was delivered.
     case refused
 

@@ -36,6 +36,7 @@ public final class ApexPumpManager: DeviceManager {
     private let alarmQueue = DispatchQueue(label: "apex.kit.pumpAlarms")
     var bolusPhase = BolusPhase.none
     var bolusStarted: ((PumpManagerError?) -> Void)?
+    var pendingCancel: ((PumpManagerResult<DoseEntry?>) -> Void)?
     var bolusProgress: ApexBolusProgress?
     var mustProvideBLEHeartbeat = false
     private var lastStatus: PumpManagerStatus?

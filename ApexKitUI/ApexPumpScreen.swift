@@ -31,6 +31,7 @@ final class ApexPumpScreenModel: ObservableObject {
     @Published var unsupported = false
     @Published var initialized = false
     @Published var actionBusy = false
+    @Published var actionName: String?
     @Published var actionError: String?
     @Published var settingsBusy = false
     @Published var settingsError: String?
@@ -163,11 +164,15 @@ final class ApexPumpScreenModel: ObservableObject {
 
     private func perform(_ action: Action) {
         actionBusy = true
+        actionName = action == .suspend
+            ? String(localized: "Suspending delivery", comment: "Apex spinner label while a suspend is confirmed")
+            : String(localized: "Resuming delivery", comment: "Apex spinner label while a resume is confirmed")
         actionError = nil
         let done: (Error?) -> Void = { [weak self] error in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.actionBusy = false
+                self.actionName = nil
                 if let error { self.actionError = error.localizedDescription }
                 self.read()
             }
@@ -317,6 +322,23 @@ struct ApexPumpScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    @ViewBuilder
+    private func actionLabel(_ title: String, busy: String?) -> some View {
+        if let busy {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityHidden(true)
+                Text(busy)
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text(busy))
+        } else {
+            Text(title).frame(maxWidth: .infinity)
+        }
+    }
+
     private var manageSection: some View {
         Section(
             header: Text("Manage"),
@@ -329,16 +351,12 @@ struct ApexPumpScreen: View {
                 Button {
                     askResume = true
                 } label: {
-                    if model.actionBusy {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                    } else {
-                        Text(String(
-                            localized: "Resume Delivery",
-                            comment: "Apex button that starts insulin delivery again"
-                        ))
-                        .frame(maxWidth: .infinity)
-                    }
+                    actionLabel(
+                        String(localized: "Resume Delivery", comment: "Apex button that starts insulin delivery again"),
+                        busy: model.actionBusy ? model.actionName ?? String(
+                            localized: "Resuming delivery", comment: "Apex spinner label while a resume is confirmed"
+                        ) : nil
+                    )
                 }
                 .disabled(model.actionBusy || model.busy || model.settingsBusy)
                 .alert(
@@ -369,16 +387,12 @@ struct ApexPumpScreen: View {
                 Button(role: .destructive) {
                     askSuspend = true
                 } label: {
-                    if model.actionBusy {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                    } else {
-                        Text(String(
-                            localized: "Suspend Delivery",
-                            comment: "Apex button that stops all insulin delivery"
-                        ))
-                        .frame(maxWidth: .infinity)
-                    }
+                    actionLabel(
+                        String(localized: "Suspend Delivery", comment: "Apex button that stops all insulin delivery"),
+                        busy: model.actionBusy ? model.actionName ?? String(
+                            localized: "Suspending delivery", comment: "Apex spinner label while a suspend is confirmed"
+                        ) : nil
+                    )
                 }
                 .disabled(model.actionBusy || model.busy || model.settingsBusy)
                 .alert(

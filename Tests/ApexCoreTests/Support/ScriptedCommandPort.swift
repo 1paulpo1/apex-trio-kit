@@ -8,12 +8,15 @@ final class ScriptedCommandPort: ApexCommandPort {
     var linked = true
     var answer: ApexAnswer = .none
     var onSend: (() -> Void)?
+    var answerForOpcode: ((UInt8) -> ApexAnswer)?
+    var onSendOpcode: ((UInt8) -> Void)?
     private(set) var commands: [(opcode: UInt8, payload: [UInt8], group: UInt8)] = []
 
     func sendControlAndWait(_ opcode: UInt8, payload: [UInt8], group: UInt8) -> ApexAnswer {
         commands.append((opcode, payload, group))
         onSend?()
-        return answer
+        onSendOpcode?(opcode)
+        return answerForOpcode?(opcode) ?? answer
     }
 
     func noteUnaskedFrame() {}

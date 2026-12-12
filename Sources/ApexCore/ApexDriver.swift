@@ -35,6 +35,21 @@ public final class ApexDriver {
     /// A reconciliation waits its turn already: one is enough for any number of heartbeats.
     @Atomic private var tickWaiting = false
     @Atomic private var overdueWaiting = false
+    @Atomic private var bolusCommandRunning = false
+
+    /// Test seam: when set, `deliverBolus` hands the hook a completion that does the driver's
+    /// own finish (clear the running flag and any stop request, then complete) instead of
+    /// queueing the real command, and marks the command running only after the hook returns.
+    /// Production code never sets it; tests use it to act inside the window before the flag is set.
+    var deliverBolusHook: ((@escaping (BolusCommand.Result) -> Void) -> Void)?
+
+    public var bolusCommandActive: Bool { bolusCommandRunning }
+
+    @discardableResult
+    public func requestStopBolus() -> Bool {
+        guard bolusCommandActive else { return false }
+        return bolusDelivery.requestStop()
+    }
 
     public init(
         link: ApexLink, store: ApexStore, preferences: ApexPreferences, notifier: ApexNotifier,
@@ -170,18 +185,27 @@ public final class ApexDriver {
         units: Double, type: String, onProgress: @escaping (Double) -> Void = { _ in },
         completion: @escaping (BolusCommand.Result) -> Void
     ) {
-        queue.async { [self] in
-            if let refused = refusedByPumpState() {
-                completion(BolusCommand.Result(success: false, enacted: false, deliveredUnits: 0.0, failure: refused))
-                return
+        if let deliverBolusHook {
+            deliverBolusHook { [self] result in
+                bolusCommandRunning = false
+                bolusDelivery.clearStopRequest()
+                completion(result)
             }
-            completion(bolusCommand.deliver(asked: units, type: type, serial: serial(), onProgress: onProgress))
+            bolusCommandRunning = true
+            return
         }
-    }
-
-    /// Stop the running bolus. Not in a turn of the queue: the bolus holds the queue while it runs.
-    public func stopBolus() {
-        bolusDelivery.stopBolus()
+        bolusCommandRunning = true
+        queue.async { [self] in
+            let result: BolusCommand.Result
+            if let refused = refusedByPumpState() {
+                result = BolusCommand.Result(success: false, enacted: false, deliveredUnits: 0.0, failure: refused)
+            } else {
+                result = bolusCommand.deliver(asked: units, type: type, serial: serial(), onProgress: onProgress)
+            }
+            bolusCommandRunning = false
+            bolusDelivery.clearStopRequest()
+            completion(result)
+        }
     }
 
     /// Start an absolute temporary basal of `rate` U/h for `minutes`, in its turn.
@@ -209,7 +233,7 @@ public final class ApexDriver {
     /// Stop delivery in its turn. A bolus of ours is stopped first; the pump stop waits for the
     /// bolus command to leave the queue.
     public func suspendDelivery(completion: @escaping (ApexDeliveryCommand.Outcome) -> Void) {
-        if bolusDelivery.bolusInProgress { stopBolus() }
+        if bolusCommandActive { _ = requestStopBolus() }
         queue.async { [self] in
             guard linkUp() else {
                 completion(ApexDeliveryCommand.Outcome(

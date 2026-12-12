@@ -1,3 +1,5 @@
+import Foundation
+
 /// A bolus, from the command to the pump's last word on it: sent, followed by its progress
 /// frames, stopped on the user's say-so, and given up on when the link to the pump is lost.
 public final class ApexBolusDelivery {
@@ -28,6 +30,9 @@ public final class ApexBolusDelivery {
     @Atomic private var bolusCancelAccepted = false
     /// The user asked to stop the running bolus, whether the pump accepted it or not.
     @Atomic private var bolusCancelPressed = false
+    @Atomic private var stopRequested = false
+    @Atomic private var cancelSent = false
+    private let stopLock = NSLock()
     /// Progress frames of the running bolus so far: the pump's word that it took the command, when it gave no other.
     @Atomic private var progressFrames = 0
     /// The pump's heartbeat that came while the bolus runs, phone clock; 0 when none waits.
@@ -35,6 +40,32 @@ public final class ApexBolusDelivery {
 
     /// True between asking for a bolus and learning what became of it.
     public var bolusInProgress: Bool { inProgress }
+
+    @discardableResult
+    public func requestStop() -> Bool {
+        let active = inProgress && !bolusFinished && !bolusCancelAccepted
+        stopLock.lock()
+        stopRequested = true
+        bolusCancelPressed = true
+        stopLock.unlock()
+        return active
+    }
+
+    public func clearStopRequest() {
+        stopLock.lock()
+        stopRequested = false
+        bolusCancelPressed = false
+        stopLock.unlock()
+    }
+
+    private func takeStopRequest() -> Bool {
+        stopLock.lock()
+        defer { stopLock.unlock() }
+        let requested = stopRequested
+        stopRequested = false
+        bolusCancelPressed = requested
+        return requested
+    }
 
     /// The pump's heartbeat came at `atMs`. While our bolus runs there is no reconciliation: true then,
     /// and the heartbeat is noted for the caller of `bolus`, which answers it once the bolus is settled.
@@ -88,6 +119,11 @@ public final class ApexBolusDelivery {
         inProgress = true
         defer { inProgress = false }
 
+        if takeStopRequest() {
+            return .cancelledBeforeSend
+        }
+        cancelSent = false
+
         let answer = exchange.sendControlAndWait(
             ApexProtocol.ControlOpcode.bolus, payload: payload, group: ApexProtocol.groupControl
         )
@@ -108,6 +144,18 @@ public final class ApexBolusDelivery {
             if delivered != lastReported {
                 lastReported = delivered
                 onProgress(delivered)
+            }
+            if bolusCancelPressed && !bolusCancelAccepted && !cancelSent {
+                cancelSent = true
+                let answer = exchange.sendControlAndWait(
+                    ApexProtocol.ControlOpcode.cancelBolus, payload: [0x00, 0x00], group: ApexProtocol.groupQuery
+                )
+                if answer == .accepted {
+                    bolusCancelAccepted = true
+                    continue
+                } else {
+                    log.error("Apex: the pump did not accept the cancel, the bolus goes on being watched")
+                }
             }
             let heartbeat = heartbeatAtMs
             if heartbeat != 0 {
@@ -141,25 +189,6 @@ public final class ApexBolusDelivery {
             frames: progressFrames,
             cancelPressed: bolusCancelPressed
         ))
-    }
-
-    /// Stop the running bolus, keeping what it delivered. Sent only while a bolus runs: with none, the
-    /// pump can write a record of its own. The watch ends only once the pump has accepted the cancel.
-    public func stopBolus() {
-        if !inProgress || bolusFinished || bolusCancelAccepted {
-            log.warn("Apex: no bolus is running, or it is over: not sending a cancel")
-            return
-        }
-        bolusCancelPressed = true
-        let sent = exchange.sendControlAndWait(
-            ApexProtocol.ControlOpcode.cancelBolus, payload: [0x00, 0x00], group: ApexProtocol.groupQuery
-        ) == .accepted
-        if sent {
-            bolusCancelAccepted = true
-        } else {
-            // The bolus is still running as far as anyone knows, so do not pretend it was stopped.
-            log.error("Apex: the pump did not accept the cancel, the bolus goes on being watched")
-        }
     }
 
     /// A progress frame of the running bolus.

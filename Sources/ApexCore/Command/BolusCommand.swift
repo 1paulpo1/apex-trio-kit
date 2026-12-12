@@ -41,6 +41,28 @@ public final class BolusCommand {
         public let enacted: Bool
         public let deliveredUnits: Double
         public let failure: ApexMessage?
+        public let uncertain: Bool
+        public let cancelPressed: Bool
+        public let cancelAccepted: Bool
+        public let completed: Bool
+
+        public init(
+            success: Bool, enacted: Bool, deliveredUnits: Double, failure: ApexMessage?,
+            uncertain: Bool = false, cancelPressed: Bool = false, cancelAccepted: Bool = false, completed: Bool = false
+        ) {
+            self.success = success
+            self.enacted = enacted
+            self.deliveredUnits = deliveredUnits
+            self.failure = failure
+            self.uncertain = uncertain
+            self.cancelPressed = cancelPressed
+            self.cancelAccepted = cancelAccepted
+            self.completed = completed
+        }
+
+        public var cancelWasConfirmed: Bool {
+            !cancelPressed || cancelAccepted || completed || !enacted
+        }
     }
 
     /// Whether the pump's last word says that less insulin went in than was ordered. Without that
@@ -90,6 +112,14 @@ public final class BolusCommand {
                 log.info("Apex: heartbeat during our bolus: no reconciliation while it runs, it is answered when the bolus ends")
             }
         )
+        if outcome == .cancelledBeforeSend {
+            log.error("Apex: bolus of \(units) U \(ApexMessage.bolusCancelled.text)")
+            trace.event(.state, "bolus_not_started", ["units": units, "outcome": "\(outcome)"])
+            if let noted = heartbeatDuringBolus ?? delivery.takeNotedHeartbeat() { heartbeatTick.run(heartbeatAtMs: noted) }
+            return Result(
+                success: false, enacted: false, deliveredUnits: 0, failure: .bolusCancelled, cancelPressed: true
+            )
+        }
         guard case let .delivered(delivered) = outcome, let order = action else {
             let failure: ApexMessage = outcome == .refused ? .refusedByPump : .bolusFailed
             log.error("Apex: bolus of \(units) U not started, \(failure.text)")
@@ -117,8 +147,14 @@ public final class BolusCommand {
         )
         if short {
             log.error("Apex: the pump delivered \(given) U of the \(units) U ordered")
-            return Result(success: false, enacted: true, deliveredUnits: given, failure: .bolusShort)
+            return Result(
+                success: false, enacted: true, deliveredUnits: given, failure: .bolusShort,
+                cancelPressed: delivered.cancelPressed, cancelAccepted: delivered.cancelled, completed: delivered.completed
+            )
         }
-        return Result(success: true, enacted: true, deliveredUnits: given, failure: nil)
+        return Result(
+            success: true, enacted: true, deliveredUnits: given, failure: nil,
+            cancelPressed: delivered.cancelPressed, cancelAccepted: delivered.cancelled, completed: delivered.completed
+        )
     }
 }
