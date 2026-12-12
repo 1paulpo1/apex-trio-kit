@@ -49,8 +49,8 @@ public final class ApexPumpManager: DeviceManager {
     private var started = false
     private var watch: DispatchSourceTimer?
 
-    init(state: ApexManagerState) {
-        settings = ApexManagerSettings(state)
+    init(state: ApexManagerState, passwords: ApexPasswordStore = ApexKeychainPasswordStore()) {
+        settings = ApexManagerSettings(state, passwords: passwords)
         activePumpAlarmCodes = Set(state.activePumpAlarmCodes ?? [])
         let time = SystemTime()
         store = ApexStoreFile.open(log)
@@ -131,7 +131,7 @@ public final class ApexPumpManager: DeviceManager {
     /// Whether a pump is paired and its password given: only then is the pump asked for anything.
     var ready: Bool {
         let state = settings.state
-        return state.onboarded && ApexFrame.isValidSerial(state.serialNumber) && ApexBtPassword.isValid(state.btPassword)
+        return state.onboarded && ApexFrame.isValidSerial(state.serialNumber) && ApexBtPassword.isValid(settings.btPassword)
     }
 
     /// Looked at twice a minute, and when the app asks for fresh pump data.

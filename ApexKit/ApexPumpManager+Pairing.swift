@@ -10,11 +10,11 @@ extension ApexPumpManager {
         settings.update { state in
             state.pumpAddress = address
             state.serialNumber = serial
-            state.btPassword = password
-            state.btPasswordAlternate = ""
             state.insulinType = insulin?.rawValue
             state.pumpRegisteredAtMs = ApexHostRows.nowMs()
         }
+        settings.btPassword = password
+        settings.btPasswordAlternate = ""
         driver.pumpState.serialNumber = serial
         var refused = false
         link.onPasswordRefused = { refused = true }

@@ -143,6 +143,31 @@ struct ApexManagerState: Codable, Equatable {
         activePumpAlarmCodes = try c.decodeIfPresent([Int].self, forKey: .activePumpAlarmCodes)
     }
 
+    /// Mirrors `init(from:)` field for field, except the passwords: they are written only while
+    /// non-empty — that is, only while a password whose Keychain write failed is still pending
+    /// migration. Once stored in the Keychain the state field is empty and no password is encoded.
+    func encode(to encoder: Encoder) throws {
+        var c = try encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(schemaVersion, forKey: .schemaVersion)
+        try c.encode(serialNumber, forKey: .serialNumber)
+        try c.encode(pumpAddress, forKey: .pumpAddress)
+        try c.encodeIfPresent(btPassword.isEmpty ? nil : btPassword, forKey: .btPassword)
+        try c.encodeIfPresent(btPasswordAlternate.isEmpty ? nil : btPasswordAlternate, forKey: .btPasswordAlternate)
+        try c.encode(heartbeatPeriod, forKey: .heartbeatPeriod)
+        try c.encode(alarmDuration, forKey: .alarmDuration)
+        try c.encode(traceEnabled, forKey: .traceEnabled)
+        try c.encode(pumpRegisteredAtMs, forKey: .pumpRegisteredAtMs)
+        try c.encode(maxBolusUnits, forKey: .maxBolusUnits)
+        try c.encode(maxBasalRate, forKey: .maxBasalRate)
+        try c.encode(limitsKnown, forKey: .limitsKnown)
+        try c.encodeIfPresent(insulinType, forKey: .insulinType)
+        try c.encode(onboarded, forKey: .onboarded)
+        try c.encode(rows, forKey: .rows)
+        try c.encodeIfPresent(runningTbr, forKey: .runningTbr)
+        try c.encode(accountOpen, forKey: .accountOpen)
+        try c.encodeIfPresent(activePumpAlarmCodes, forKey: .activePumpAlarmCodes)
+    }
+
     var rawState: [String: Any] {
         let safe = sanitizedForStorage()
         do {
@@ -187,10 +212,37 @@ final class ApexManagerSettings: ApexPreferences {
 
     private let lock = NSLock()
     private var value: ApexManagerState
+    private let passwords: ApexPasswordStore
     var onChange: (() -> Void)?
 
-    init(_ state: ApexManagerState) {
+    init(_ state: ApexManagerState, passwords: ApexPasswordStore = ApexKeychainPasswordStore()) {
+        self.passwords = passwords
         value = state
+        // Migrate any legacy password out of the state before `onChange` can be wired: a field
+        // whose write succeeded is cleared, one whose write failed stays (and keeps encoding)
+        // until a later launch migrates it.
+        var primaryFailed = false
+        var alternateFailed = false
+        lock.lock()
+        if !value.serialNumber.isEmpty {
+            if !value.btPassword.isEmpty {
+                if passwords.setPassword(value.btPassword, forSerial: value.serialNumber, alternate: false) {
+                    value.btPassword = ""
+                } else {
+                    primaryFailed = true
+                }
+            }
+            if !value.btPasswordAlternate.isEmpty {
+                if passwords.setPassword(value.btPasswordAlternate, forSerial: value.serialNumber, alternate: true) {
+                    value.btPasswordAlternate = ""
+                } else {
+                    alternateFailed = true
+                }
+            }
+        }
+        lock.unlock()
+        if primaryFailed { logPasswordWriteFailure() }
+        if alternateFailed { logPasswordWriteFailure() }
     }
 
     var state: ApexManagerState {
@@ -256,14 +308,70 @@ final class ApexManagerSettings: ApexPreferences {
         set { update { $0.alarmDuration = newValue } }
     }
 
+    /// The stored password for the current serial when there is one, else the password still
+    /// held in the state (a migration whose write failed, or no serial to store under yet).
+    private func storedPassword(alternate: Bool) -> String {
+        lock.lock()
+        let serial = value.serialNumber
+        let fallback = alternate ? value.btPasswordAlternate : value.btPassword
+        lock.unlock()
+        guard !serial.isEmpty, let stored = passwords.password(forSerial: serial, alternate: alternate) else {
+            return fallback
+        }
+        return stored
+    }
+
+    /// A failed Keychain write keeps the value in the state and retries on the next load or setter
+    /// call, so it is logged (never the password itself) rather than failing silently.
+    private func logPasswordWriteFailure() {
+        apexStateLogger.error("Apex: the pump password could not be kept in the Keychain; it stays in the state until the next try")
+    }
+
+    /// Write through to the store under `lock`; the state field is cleared on success and holds
+    /// the value otherwise (including an empty value, which clears the stored entry). `onChange`
+    /// fires exactly when the state changed, and never under `lock`.
+    private func setStoredPassword(_ newValue: String, alternate: Bool) {
+        lock.lock()
+        let before = value
+        var stored = false
+        var writeFailed = false
+        if !value.serialNumber.isEmpty {
+            stored = passwords.setPassword(newValue, forSerial: value.serialNumber, alternate: alternate)
+            writeFailed = !stored && !newValue.isEmpty
+        }
+        if alternate {
+            value.btPasswordAlternate = stored ? "" : newValue
+        } else {
+            value.btPassword = stored ? "" : newValue
+        }
+        let changed = value != before
+        lock.unlock()
+        if writeFailed { logPasswordWriteFailure() }
+        if changed { onChange?() }
+    }
+
     var btPassword: String {
-        get { state.btPassword }
-        set { update { $0.btPassword = newValue } }
+        get { storedPassword(alternate: false) }
+        set { setStoredPassword(newValue, alternate: false) }
     }
 
     var btPasswordAlternate: String {
-        get { state.btPasswordAlternate }
-        set { update { $0.btPasswordAlternate = newValue } }
+        get { storedPassword(alternate: true) }
+        set { setStoredPassword(newValue, alternate: true) }
+    }
+
+    /// Forget both passwords for the current serial: the stored entries and the state fields.
+    func deletePasswords() {
+        lock.lock()
+        let before = value
+        if !value.serialNumber.isEmpty {
+            passwords.deletePasswords(forSerial: value.serialNumber)
+        }
+        value.btPassword = ""
+        value.btPasswordAlternate = ""
+        let changed = value != before
+        lock.unlock()
+        if changed { onChange?() }
     }
 }
 

@@ -1,5 +1,6 @@
 import ApexCore
 import Foundation
+import os
 
 /// The driver's store on disk: the store in memory, written to one file after every kept change.
 enum ApexStoreFile {
@@ -7,11 +8,39 @@ enum ApexStoreFile {
     static let fileName = "store.json"
     static let quarantineName = "store-corrupt.json"
 
+    private static let logger = os.Logger(subsystem: "apex.kit", category: "store")
+    private static let failureLock = NSLock()
+    private static var failureLogged = false
+
+    /// Exclude a folder or file from backup, best-effort: a failure is logged once, by the given
+    /// log when there is one and by the system log otherwise.
+    private static func excludeFromBackup(_ url: URL, log: ApexLog? = nil) {
+        var url = url
+        do {
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try url.setResourceValues(values)
+        } catch {
+            failureLock.lock()
+            let alreadyLogged = failureLogged
+            failureLogged = true
+            failureLock.unlock()
+            guard !alreadyLogged else { return }
+            let message = "Apex: the driver's store was not excluded from backup, \(error.localizedDescription)"
+            if let log {
+                log.error(message)
+            } else {
+                logger.error("\(message, privacy: .public)")
+            }
+        }
+    }
+
     /// The Application Support/ApexKit folder, created on demand.
     static func defaultFolder() -> URL? {
         guard let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
         let kit = folder.appendingPathComponent("ApexKit", isDirectory: true)
         try? FileManager.default.createDirectory(at: kit, withIntermediateDirectories: true)
+        excludeFromBackup(kit)
         return kit
     }
 
@@ -51,7 +80,8 @@ enum ApexStoreFile {
                     return
                 }
                 do {
-                    try data.write(to: file, options: .atomic)
+                    try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    if let folder { ApexStoreFile.excludeFromBackup(folder, log: log) }
                 } catch {
                     log.error("Apex: the driver's store was not written to disk, \(error.localizedDescription)")
                 }
@@ -69,6 +99,7 @@ enum ApexStoreFile {
                 try FileManager.default.removeItem(at: target)
             }
             try FileManager.default.moveItem(at: file, to: target)
+            excludeFromBackup(target, log: log)
             return target
         } catch {
             log.error("Apex: the driver's store was not moved to \(quarantineName), \(error.localizedDescription)")
