@@ -83,6 +83,7 @@ final class TestPreferences: ApexPreferences {
     var refillEvent = false
     var maxBolusUnits = 6.0
     var maxBasalRate = 2.5
+    var limitsKnown = false
 }
 
 /// A clock a test moves by hand: a sleep moves it on and returns at once.

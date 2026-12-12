@@ -236,11 +236,11 @@ extension ApexPumpManager: PumpManager {
     }
 
     /// The limits are kept; the driver writes them to the pump at its next heartbeat, see `ApexLimits`.
+    /// A nil or invalid value leaves the stored pair alone, and a known pair stays known.
     public func syncDeliveryLimits(limits deliveryLimits: DeliveryLimits, completion: @escaping (Result<DeliveryLimits, Error>) -> Void) {
-        settings.update { state in
-            if let bolus = deliveryLimits.maximumBolus { state.maxBolusUnits = bolus.doubleValue(for: .internationalUnit) }
-            if let basal = deliveryLimits.maximumBasalRate { state.maxBasalRate = basal.doubleValue(for: .internationalUnitsPerHour) }
-        }
+        let bolus = deliveryLimits.maximumBolus?.doubleValue(for: .internationalUnit)
+        let basal = deliveryLimits.maximumBasalRate?.doubleValue(for: .internationalUnitsPerHour)
+        _ = settings.applyLimits(maxBolusUnits: bolus, maxBasalRate: basal)
         completion(.success(deliveryLimits))
     }
 

@@ -64,7 +64,11 @@ public final class ApexDriver {
             cancelTemporaryBasal: { tbrCommand.cancel($0) },
             sendDelivery: { manager.setDelivery(stopped: $0) }
         )
-        limits = ApexLimits(log, preferences, manager, state, notifier, tbrCommand, trace)
+        limits = ApexLimits(
+            log, preferences, state, notifier, trace,
+            writeSettings: { manager.writeSettings($0) },
+            cancelTbr: { tbrCommand.cancel($0) }
+        )
         pumpSetup = ApexPumpSetup(log, manager, state, notifier, preferences)
         let periodKeeper = BasalPeriodKeeper(log, preferences, store, history, trace)
         let reader = PictureReader(log, manager, store, state, tbrReader, periodKeeper, trace, time)
