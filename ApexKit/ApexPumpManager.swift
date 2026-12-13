@@ -24,6 +24,13 @@ public final class ApexPumpManager: DeviceManager {
     let pumpDelegate = WeakSynchronizedDelegate<PumpManagerDelegate>()
     let statusObservers = WeakSynchronizedSet<PumpManagerStatusObserver>()
 
+    /// One alert delivery waiting its turn on `alertQueue`.
+    private enum AlertOp {
+        case issue(LoopKit.Alert)
+        case retract(LoopKit.Alert.Identifier)
+        case forget
+    }
+
     /// Our bolus, from the app's command to its end.
     enum BolusPhase {
         case none
@@ -34,6 +41,9 @@ public final class ApexPumpManager: DeviceManager {
 
     let lock = NSLock()
     private let alarmQueue = DispatchQueue(label: "apex.kit.pumpAlarms")
+    private let alertQueue = DispatchQueue(label: "apex.alerts.order")
+    /// Whether the forget marker has drained; touched only on `alertQueue`.
+    private var alertsForgotten = false
     var bolusPhase = BolusPhase.none
     var bolusStarted: ((PumpManagerError?) -> Void)?
     var pendingCancel: ((PumpManagerResult<DoseEntry?>) -> Void)?
@@ -95,16 +105,8 @@ public final class ApexPumpManager: DeviceManager {
         rows.scheduledRate = { [weak self] in self?.driver.pumpState.scheduledBasalRate ?? 0.0 }
         rows.insulinType = { [weak self] in self?.insulinType }
         rows.bolusIsSlow = { [weak self] in self?.driver.pumpState.bolusIsSlow ?? true }
-        alerts.issue = { [weak self] alert in
-            self?.pumpDelegate.notify { delegate in
-                Task { @MainActor in await delegate?.issueAlert(alert) }
-            }
-        }
-        alerts.retract = { [weak self] identifier in
-            self?.pumpDelegate.notify { delegate in
-                Task { @MainActor in await delegate?.retractAlert(identifier: identifier) }
-            }
-        }
+        alerts.issue = { [weak self] alert in self?.enqueueAlert(.issue(alert)) }
+        alerts.retract = { [weak self] identifier in self?.enqueueAlert(.retract(identifier)) }
         log.onProblem = { [weak self] message in
             guard let self else { return }
             let serial = settings.state.serialNumber
@@ -113,6 +115,30 @@ public final class ApexPumpManager: DeviceManager {
             }
         }
         driver.pumpState.onChange = { [weak self] in self?.pumpChanged($0) }
+    }
+
+    /// Hand one alert operation to the sequencer. Enqueue only, so a caller holding `alarmQueue.sync` never waits.
+    private func enqueueAlert(_ op: AlertOp) {
+        alertQueue.async { [weak self] in self?.drainAlert(op) }
+    }
+
+    /// Deliver one alert operation, on `alertQueue` and in submission order. The delegate is taken
+    /// here, at drain time, through the same `notify` hop as before. An issue that drains after
+    /// the forget marker is dropped; a retract always goes.
+    private func drainAlert(_ op: AlertOp) {
+        switch op {
+        case let .issue(alert):
+            guard !alertsForgotten else { return }
+            pumpDelegate.notify { delegate in
+                Task { @MainActor in await delegate?.issueAlert(alert) }
+            }
+        case let .retract(identifier):
+            pumpDelegate.notify { delegate in
+                Task { @MainActor in await delegate?.retractAlert(identifier: identifier) }
+            }
+        case .forget:
+            alertsForgotten = true
+        }
     }
 
     /// Start the driver, once: it asks for the link and holds it, and the watch over the heartbeat begins.
@@ -158,6 +184,9 @@ public final class ApexPumpManager: DeviceManager {
         lock.unlock()
         timer?.cancel()
         link.teardown()
+        // Behind every alert already submitted, `forgetPump`'s own retracts included: issues
+        // submitted after this marker drop at drain, retracts still go. A repeat is a no-op.
+        enqueueAlert(.forget)
     }
 
     deinit { teardown() }

@@ -26,6 +26,7 @@
 		FD88E4F561B84082BADF1B28 /* ApexBolusCancelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A657D95A8BA4945963C8553 /* ApexBolusCancelTests.swift */; };
 		E6A6E0010000000000000001 /* ApexPairingModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A6F0010000000000000001 /* ApexPairingModelTests.swift */; };
 		E8A8E0010000000000000001 /* ApexAlertsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8A8F0010000000000000001 /* ApexAlertsTests.swift */; };
+		B5A1E7500000000000000001 /* ApexAlertSequencerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5A1E7500000000000000002 /* ApexAlertSequencerTests.swift */; };
 		74983B6C6AA5D536AF25BEEE /* ApexBolusTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E5C1AEB5B6E9D7CB6FE97B3 /* ApexBolusTiming.swift */; };
 		93BC95EA7566EE1DC33598C2 /* ApexBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649E2930C5C27A00CE4F43 /* ApexBluetooth.framework */; };
 		95BDA693EE6903D2E82E66BD /* ApexKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DA649DEE30C5C22100CE4F43 /* ApexKit.framework */; };
@@ -258,6 +259,7 @@
 		8A657D95A8BA4945963C8553 /* ApexBolusCancelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexBolusCancelTests.swift; sourceTree = "<group>"; };
 		E6A6F0010000000000000001 /* ApexPairingModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexPairingModelTests.swift; sourceTree = "<group>"; };
 		E8A8F0010000000000000001 /* ApexAlertsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexAlertsTests.swift; sourceTree = "<group>"; };
+		B5A1E7500000000000000002 /* ApexAlertSequencerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexAlertSequencerTests.swift; sourceTree = "<group>"; };
 		7B42C675866D4E1E31BA0E60 /* ApexKitPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexKitPlugin.swift; sourceTree = "<group>"; };
 		834ECF3318454FD2C56C4D67 /* CoreBluetooth.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreBluetooth.framework; path = System/Library/Frameworks/CoreBluetooth.framework; sourceTree = SDKROOT; };
 		A3F11D3B43116F9DA8FDADE5 /* ApexManagerStateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexManagerStateTests.swift; sourceTree = "<group>"; };
@@ -845,6 +847,7 @@
 				8A657D95A8BA4945963C8553 /* ApexBolusCancelTests.swift */,
 				E6A6F0010000000000000001 /* ApexPairingModelTests.swift */,
 				E8A8F0010000000000000001 /* ApexAlertsTests.swift */,
+				B5A1E7500000000000000002 /* ApexAlertSequencerTests.swift */,
 				63F202A5DC0F0A93BEA87143 /* ApexKitTestSupport.swift */,
 				A3F11D3B43116F9DA8FDADE5 /* ApexManagerStateTests.swift */,
 				0B8818084CA87761C475A98C /* ApexStoreFileTests.swift */,
@@ -1096,6 +1099,7 @@
 				FD88E4F561B84082BADF1B28 /* ApexBolusCancelTests.swift in Sources */,
 				E6A6E0010000000000000001 /* ApexPairingModelTests.swift in Sources */,
 				E8A8E0010000000000000001 /* ApexAlertsTests.swift in Sources */,
+				B5A1E7500000000000000001 /* ApexAlertSequencerTests.swift in Sources */,
 				0B259DEE53107C3A10B3660F /* ApexKitTestSupport.swift in Sources */,
 				97696343F686C8BE59B93AE5 /* ApexManagerStateTests.swift in Sources */,
 				E78C472554C7BCB27867F925 /* ApexStoreFileTests.swift in Sources */,

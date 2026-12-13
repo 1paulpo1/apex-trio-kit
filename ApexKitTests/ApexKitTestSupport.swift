@@ -13,13 +13,42 @@ final class TestLog: ApexLog {
     func error(_ message: String) { lines.append("E " + message) }
 }
 
-/// Records the pump events handed to the app delegate; every other callback is a no-op.
+enum RecordedAlertKind: Equatable {
+    case issue
+    case retract
+}
+
+struct RecordedAlert: Equatable {
+    let kind: RecordedAlertKind
+    let identifier: LoopKit.Alert.Identifier
+}
+
+/// Records the pump events and the alerts handed to the app delegate; every other callback is a no-op.
 final class RecordingPumpManagerDelegate: PumpManagerDelegate {
     private(set) var receivedEvents: [NewPumpEvent] = []
     var onEvents: (() -> Void)?
+    var onAlert: (() -> Void)?
     var automaticDosingEnabled = true
     var automatedTreatmentState: AutomatedTreatmentState?
     var detectedSystemTimeOffset: TimeInterval = 0
+
+    private let alertLock = NSLock()
+    private var alertRecords: [RecordedAlert] = []
+
+    var recordedAlerts: [RecordedAlert] {
+        alertLock.lock()
+        defer { alertLock.unlock() }
+        return alertRecords
+    }
+
+    var recordedKinds: [RecordedAlertKind] { recordedAlerts.map(\.kind) }
+
+    private func recordAlert(kind: RecordedAlertKind, identifier: LoopKit.Alert.Identifier) {
+        alertLock.lock()
+        alertRecords.append(RecordedAlert(kind: kind, identifier: identifier))
+        alertLock.unlock()
+        onAlert?()
+    }
 
     func pumpManager(_ pumpManager: PumpManager, hasNewPumpEvents events: [NewPumpEvent], lastReconciliation: Date?, replacePendingEvents: Bool, completion: @escaping (Error?) -> Void) {
         receivedEvents.append(contentsOf: events)
@@ -40,8 +69,8 @@ final class RecordingPumpManagerDelegate: PumpManagerDelegate {
     func startDateToFilterNewPumpEvents(for manager: PumpManager) -> Date { Date() }
     func pumpManager(_ pumpManager: PumpManager, didUpdate status: PumpManagerStatus, oldStatus: PumpManagerStatus) {}
     func deviceManager(_ manager: DeviceManager, logEventForDeviceIdentifier deviceIdentifier: String?, type: DeviceLogEntryType, message: String, completion: ((Error?) -> Void)?) {}
-    func issueAlert(_ alert: LoopKit.Alert) async {}
-    func retractAlert(identifier: LoopKit.Alert.Identifier) async {}
+    func issueAlert(_ alert: LoopKit.Alert) async { recordAlert(kind: .issue, identifier: alert.identifier) }
+    func retractAlert(identifier: LoopKit.Alert.Identifier) async { recordAlert(kind: .retract, identifier: identifier) }
     func doesIssuedAlertExist(identifier: LoopKit.Alert.Identifier) async throws -> Bool { false }
     func lookupAllUnretracted(managerIdentifier: String) async throws -> [LoopKit.PersistedAlert] { [] }
     func lookupAllUnacknowledgedUnretracted(managerIdentifier: String) async throws -> [LoopKit.PersistedAlert] { [] }
