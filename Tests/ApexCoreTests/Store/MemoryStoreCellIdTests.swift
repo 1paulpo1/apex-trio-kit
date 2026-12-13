@@ -26,6 +26,17 @@ final class MemoryStoreCellIdTests: XCTestCase {
         XCTAssertEqual(store.cells("12345678").first?.units, 1.0)
     }
 
+    func testPutCellRefusesToOverwriteASequencedCellWithNoSeq() {
+        let store = MemoryStore()
+        _ = store.putCell("12345678", BolusCell(id: 4, seq: 11, units: 1.0))
+
+        _ = store.putCell("12345678", BolusCell(id: 4, seq: nil, units: 2.0))
+
+        XCTAssertNotNil(store.violation)
+        XCTAssertEqual(store.cells("12345678").first?.seq, 11)
+        XCTAssertEqual(store.cells("12345678").first?.units, 1.0)
+    }
+
     func testPutCellSameIdSameSeqStillUpdates() {
         let store = MemoryStore()
         _ = store.putCell("12345678", BolusCell(id: 4, seq: 11, units: 1.0))

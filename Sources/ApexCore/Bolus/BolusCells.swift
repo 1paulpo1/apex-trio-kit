@@ -143,10 +143,11 @@ public final class BolusCells {
         return Added(records: records, previousTopAtMs: previousTopAtMs, previousReadAtMs: previousReadAtMs)
     }
 
-    /// The count of records given so far: the number of the newest one. A counter missing or
-    /// unreadable does not read as none given: the newest cell kept gives the count then.
+    /// The count of records given so far: the number of the newest one. A counter missing, unreadable
+    /// or regressed below the newest cell kept does not read lower than that cell: the cells kept give
+    /// the count then, so a parseable-but-regressed counter self-heals upward.
     public func topSeq() -> Int {
-        storedTopSeq() ?? derivedTopSeq
+        max(storedTopSeq() ?? 0, derivedTopSeq)
     }
 
     /// The count stored; nil before the first record, or when the stored value does not parse.
@@ -159,10 +160,11 @@ public final class BolusCells {
         store.cells(serial).filter { $0.bytes != nil }.compactMap { $0.seq }.max() ?? 0
     }
 
-    /// The number new records are numbered above: the stored count, or the count the cells give
-    /// when it is missing or unreadable, so a restarted journal never renumbers into a cell kept.
+    /// The number new records are numbered above: the higher of the stored count and the count
+    /// the cells give, so a restarted journal never renumbers into a cell kept, even when the
+    /// stored counter parses but regressed below the cells kept.
     private var nextSeqBase: Int {
-        storedTopSeq() ?? derivedTopSeq
+        max(storedTopSeq() ?? 0, derivedTopSeq)
     }
 
     /// When the last answer was read; nil before the first.

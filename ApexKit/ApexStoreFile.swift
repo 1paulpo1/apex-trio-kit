@@ -58,11 +58,17 @@ enum ApexStoreFile {
                 let data = try Data(contentsOf: file)
                 contents = try JSONDecoder().decode(MemoryStore.Contents.self, from: data)
             } catch {
-                log.error(
-                    "Apex: the driver's store on disk cannot be read (\(error.localizedDescription)), "
-                        + "moved aside"
-                )
-                _ = quarantine(file, log: log)
+                if let target = quarantine(file, log: log) {
+                    log.error(
+                        "Apex: the driver's store on disk cannot be read (\(error.localizedDescription)), "
+                            + "moved aside to \(target.path)"
+                    )
+                } else {
+                    log.error(
+                        "Apex: the driver's store on disk cannot be read (\(error.localizedDescription)), "
+                            + "and could not be moved aside"
+                    )
+                }
                 contents = MemoryStore.Contents()
             }
         }
@@ -72,22 +78,29 @@ enum ApexStoreFile {
         store.onKept = { kept in
             queue.async {
                 let data: Data
+                var encodeFailure: Error?
                 do {
                     data = try JSONEncoder().encode(kept)
                 } catch let firstError {
                     do {
                         data = try JSONEncoder().encode(ApexStoreFile.sanitized(kept))
+                        encodeFailure = firstError
+                    } catch let secondError {
                         log.error(
                             "Apex: the driver's store was not encoded, \(firstError.localizedDescription); "
-                                + "sanitized copy written"
+                                + "sanitized copy also failed, \(secondError.localizedDescription)"
                         )
-                    } catch {
-                        log.error("Apex: the driver's store was not encoded, \(firstError.localizedDescription)")
                         return
                     }
                 }
                 do {
                     try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    if let encodeFailure {
+                        log.error(
+                            "Apex: the driver's store was not encoded, \(encodeFailure.localizedDescription); "
+                                + "sanitized copy written"
+                        )
+                    }
                     if let folder { ApexStoreFile.excludeFromBackup(folder, log: log) }
                 } catch {
                     log.error("Apex: the driver's store was not written to disk, \(error.localizedDescription)")

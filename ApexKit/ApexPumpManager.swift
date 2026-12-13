@@ -42,7 +42,9 @@ public final class ApexPumpManager: DeviceManager {
     let lock = NSLock()
     private let alarmQueue = DispatchQueue(label: "apex.kit.pumpAlarms")
     private let alertQueue = DispatchQueue(label: "apex.alerts.order")
-    /// Whether the forget marker has drained; touched only on `alertQueue`.
+    /// Whether alerts are forgotten; guarded by `lock`, so it can be read or set synchronously
+    /// from any thread. `teardown()` sets it at once; the `.forget` marker later sets it again
+    /// at its place in the queue.
     private var alertsForgotten = false
     var bolusPhase = BolusPhase.none
     var bolusStarted: ((PumpManagerError?) -> Void)?
@@ -122,22 +124,40 @@ public final class ApexPumpManager: DeviceManager {
         alertQueue.async { [weak self] in self?.drainAlert(op) }
     }
 
+    /// Whether the alerts are forgotten, readable synchronously from any thread under `lock`.
+    private func areAlertsForgotten() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return alertsForgotten
+    }
+
+    private func markAlertsForgotten() {
+        lock.lock()
+        alertsForgotten = true
+        lock.unlock()
+    }
+
     /// Deliver one alert operation, on `alertQueue` and in submission order. The delegate is taken
-    /// here, at drain time, through the same `notify` hop as before. An issue that drains after
-    /// the forget marker is dropped; a retract always goes.
+    /// here, at drain time, through the same `notify` hop as before. An issue is dropped when the
+    /// forgotten flag is set — checked here and again inside the `@MainActor` task, immediately
+    /// before delivery, so an issue submitted before `teardown()` but not yet delivered goes
+    /// nowhere; a retract is exempt at every check and always goes.
     private func drainAlert(_ op: AlertOp) {
         switch op {
         case let .issue(alert):
-            guard !alertsForgotten else { return }
-            pumpDelegate.notify { delegate in
-                Task { @MainActor in await delegate?.issueAlert(alert) }
+            guard !areAlertsForgotten() else { return }
+            pumpDelegate.notify { [weak self] delegate in
+                Task { @MainActor in
+                    guard let self, !self.areAlertsForgotten() else { return }
+                    await delegate?.issueAlert(alert)
+                }
             }
         case let .retract(identifier):
             pumpDelegate.notify { delegate in
                 Task { @MainActor in await delegate?.retractAlert(identifier: identifier) }
             }
         case .forget:
-            alertsForgotten = true
+            markAlertsForgotten()
         }
     }
 
@@ -179,13 +199,17 @@ public final class ApexPumpManager: DeviceManager {
         pairingGeneration += 1
         pairingSnapshot = nil
         pairingDone = nil
+        // Set synchronously, before anything is enqueued: an issue submitted before this call
+        // but still pending drops at drain (and again at delivery), not only at the marker below.
+        alertsForgotten = true
         let timer = watch
         watch = nil
         lock.unlock()
         timer?.cancel()
         link.teardown()
-        // Behind every alert already submitted, `forgetPump`'s own retracts included: issues
-        // submitted after this marker drop at drain, retracts still go. A repeat is a no-op.
+        // Behind every alert already submitted, `forgetPump`'s own retracts included, preserving
+        // FIFO for operations submitted around teardown; the flag above already drops pending
+        // issues, and retracts still go. A repeat is a no-op.
         enqueueAlert(.forget)
     }
 

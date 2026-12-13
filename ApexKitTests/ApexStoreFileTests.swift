@@ -85,6 +85,20 @@ final class ApexStoreFileTests: XCTestCase {
         )
     }
 
+    func testAVersionZeroFileIsQuarantinedNotEmptied() throws {
+        let folder = try makeTemporaryFolder()
+        let file = folder.appendingPathComponent("store.json")
+        try Data(#"{"version":0,"cells":{"12345678":[]}}"#.utf8).write(to: file)
+
+        let store = ApexStoreFile.open(TestLog(), folder: folder)
+
+        XCTAssertEqual(store.current, MemoryStore.Contents())
+        XCTAssertTrue(
+            (try FileManager.default.contentsOfDirectory(atPath: folder.path))
+                .contains { $0.hasPrefix("store-corrupt-") && $0.hasSuffix(".json") }
+        )
+    }
+
     func testSuccessiveCorruptFilesKeepSeparateQuarantines() throws {
         let folder = try makeTemporaryFolder()
         for _ in 0..<2 {

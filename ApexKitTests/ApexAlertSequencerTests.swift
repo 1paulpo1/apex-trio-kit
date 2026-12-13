@@ -47,10 +47,11 @@ final class ApexAlertSequencerTests: XCTestCase {
         manager.pumpManagerDelegate = recorder
         let before = ApexAlerts.identifier("pumpAlarm-9")
         let after = ApexAlerts.identifier("pumpAlarm-10")
-        _ = deliverExpectation(recorder: recorder, count: 3)
+        _ = deliverExpectation(recorder: recorder, count: 2)
 
-        // The issue before the forget marker (enqueued by `forgetPump`'s teardown) delivers in
-        // order; an issue submitted after the marker is dropped, while retracts still deliver.
+        // `forgetPump` sets the forgotten flag synchronously in teardown, so the issue submitted
+        // just before it — still pending — drops too, as does one submitted after; retracts are
+        // exempt and still deliver, in submission order.
         manager.alerts.issue?(alert(before))
         manager.forgetPump()
         manager.alerts.issue?(alert(after))
@@ -58,7 +59,7 @@ final class ApexAlertSequencerTests: XCTestCase {
         manager.alerts.retract?(before)
 
         waitForExpectations(timeout: 5)
-        XCTAssertEqual(recorder.recordedKinds, [.issue, .retract, .retract])
-        XCTAssertEqual(recorder.recordedAlerts.map(\.identifier), [before, after, before])
+        XCTAssertEqual(recorder.recordedKinds, [.retract, .retract])
+        XCTAssertEqual(recorder.recordedAlerts.map(\.identifier), [after, before])
     }
 }

@@ -351,6 +351,24 @@ final class BolusCellsTests: XCTestCase {
         XCTAssertEqual(added.records.map(\.seq), [13, 14])
     }
 
+    func testRegressedButParseableCounterRestartsAboveKeptCells() {
+        let older = bolusRecord(tenOClock - 60, 20, 20)
+        let newer = bolusRecord(tenOClock, 20, 20)
+        store.putCell(serial, BolusCell(seq: 11, bytes: older.frame.raw))
+        store.putCell(serial, BolusCell(seq: 12, bytes: newer.frame.raw))
+        // The counter parses but regressed below the cells kept; the from-key is present.
+        store.putState(serial, BolusCells.counterKey, "10")
+        store.putState(serial, BolusCells.fromKey, "11")
+        store.putState(serial, BolusCells.readAtKey, "1000")
+
+        XCTAssertEqual(cells.topSeq(), 12)
+
+        let added = cells.restart([newer, older], offsetMs: 0, nowMs: nowMs)
+        XCTAssertNil(store.violation)
+        XCTAssertEqual(added.records.map(\.seq), [13, 14])
+        XCTAssertEqual(cells.topSeq(), 14)
+    }
+
     func testMissingCounterWithNoCellsKeepsFirstReadBehavior() {
         XCTAssertEqual(cells.topSeq(), 0)
         XCTAssertNil(cells.take([bolusRecord(tenOClock, 20, 20)], offsetMs: 0, nowMs: nowMs))

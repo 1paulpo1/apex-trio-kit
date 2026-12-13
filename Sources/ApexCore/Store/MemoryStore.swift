@@ -25,15 +25,15 @@ public final class MemoryStore: ApexStore {
         }
 
         /// Contents saved before `version` existed read as version 1, and a field saved with a
-        /// field missing reads it with the default fresh contents has. Contents written by a newer
-        /// build are refused: this build cannot know what it would lose.
+        /// field missing reads it with the default fresh contents has. Contents written by any
+        /// other version — newer, or zero/negative — are refused: this build reads only what it knows.
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
-            guard version <= Self.currentVersion else {
+            guard version == Self.currentVersion else {
                 throw DecodingError.dataCorruptedError(
                     forKey: .version, in: c,
-                    debugDescription: "contents version \(version) is newer than \(Self.currentVersion)"
+                    debugDescription: "contents version \(version) is not \(Self.currentVersion)"
                 )
             }
             snapshots = try c.decodeIfPresent([String: [String: Snapshot]].self, forKey: .snapshots) ?? [:]
