@@ -11,9 +11,9 @@ extension ApexPumpManager: PumpManager {
     public static var onboardingMaximumBasalScheduleEntryCount: Int { ApexProtocol.basalSlots }
 
     /// The pump's step is 0.025 U and 0.025 U/h.
-    public static var onboardingSupportedBasalRates: [Double] { (0...1000).map { Double($0) / 40.0 } }
-    public static var onboardingSupportedBolusVolumes: [Double] { (1...1200).map { Double($0) / 40.0 } }
-    public static var onboardingSupportedMaximumBolusVolumes: [Double] { onboardingSupportedBolusVolumes }
+    public static let onboardingSupportedBasalRates: [Double] = (0...1000).map { Double($0) / 40.0 }
+    public static let onboardingSupportedBolusVolumes: [Double] = (1...1200).map { Double($0) / 40.0 }
+    public static let onboardingSupportedMaximumBolusVolumes: [Double] = onboardingSupportedBolusVolumes
 
     public var supportedBasalRates: [Double] { Self.onboardingSupportedBasalRates }
     public var supportedBolusVolumes: [Double] { Self.onboardingSupportedBolusVolumes }
