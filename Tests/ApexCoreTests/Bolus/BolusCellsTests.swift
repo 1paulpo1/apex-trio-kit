@@ -332,4 +332,27 @@ final class BolusCellsTests: XCTestCase {
         XCTAssertNil(cells.keptFrames())
         XCTAssertNil(cells.readAtMs())
     }
+
+    func testCorruptCounterWithCellsRestartsAboveKeptCells() {
+        let older = bolusRecord(tenOClock - 60, 20, 20)
+        let newer = bolusRecord(tenOClock, 20, 20)
+        store.putCell(serial, BolusCell(seq: 11, bytes: older.frame.raw))
+        store.putCell(serial, BolusCell(seq: 12, bytes: newer.frame.raw))
+        store.putState(serial, BolusCells.counterKey, "garbage")
+        store.putState(serial, BolusCells.readAtKey, "1000")
+        // bolus_from deliberately absent
+
+        let answer = [newer, older]
+        XCTAssertNil(cells.take(answer, offsetMs: 0, nowMs: nowMs))
+        XCTAssertEqual(cells.topSeq(), 12)
+
+        let added = cells.restart(answer, offsetMs: 0, nowMs: nowMs)
+        XCTAssertNil(store.violation)
+        XCTAssertEqual(added.records.map(\.seq), [13, 14])
+    }
+
+    func testMissingCounterWithNoCellsKeepsFirstReadBehavior() {
+        XCTAssertEqual(cells.topSeq(), 0)
+        XCTAssertNil(cells.take([bolusRecord(tenOClock, 20, 20)], offsetMs: 0, nowMs: nowMs))
+    }
 }
