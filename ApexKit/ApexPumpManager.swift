@@ -71,7 +71,7 @@ public final class ApexPumpManager: DeviceManager {
         self.init(state: state)
     }
 
-    public var rawState: RawStateValue { settings.state.rawState }
+    public var rawState: RawStateValue { settings.rawState }
 
     public var isOnboarded: Bool { settings.state.onboarded }
 

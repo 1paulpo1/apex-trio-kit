@@ -169,18 +169,23 @@ struct ApexManagerState: Codable, Equatable {
     }
 
     var rawState: [String: Any] {
-        let safe = sanitizedForStorage()
         do {
-            let data = try JSONEncoder().encode(safe)
-            guard let text = String(data: data, encoding: .utf8) else {
-                apexStateLogger.error("Apex: the manager state encoded to non-UTF-8 data")
-                return ["state": #"{"schemaVersion":1}"#]
-            }
-            return ["state": text]
+            return ["state": try encodedForStorage()]
         } catch {
             apexStateLogger.error("Apex: the manager state did not encode, \(error.localizedDescription)")
             return ["state": #"{"schemaVersion":1}"#]
         }
+    }
+
+    /// The sanitized state as the JSON string the app keeps; throws when it cannot be encoded.
+    func encodedForStorage() throws -> String {
+        let data = try JSONEncoder().encode(sanitizedForStorage())
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw EncodingError.invalidValue(
+                data, EncodingError.Context(codingPath: [], debugDescription: "state encoded to non-UTF-8 data")
+            )
+        }
+        return text
     }
 
     /// The state with every non-finite value replaced by zero, so that JSON encoding cannot fail and
@@ -214,6 +219,15 @@ final class ApexManagerSettings: ApexPreferences {
     private var value: ApexManagerState
     private let passwords: ApexPasswordStore
     var onChange: (() -> Void)?
+
+    /// The last state JSON that encoded successfully, handed back when an encode fails so that a
+    /// corrupt value cannot make the app keep only the schema stub and lose the paired pump.
+    private var lastGoodStateJSON: String?
+
+    /// How a state is encoded for storage: the real encoder by default. Tests replace it to force
+    /// a failure, because every double in the state is already sanitized and no value can make
+    /// the real encoder throw. Internal only; never part of a public surface.
+    var stateEncoder: (ApexManagerState) throws -> String = { try $0.encodedForStorage() }
 
     init(_ state: ApexManagerState, passwords: ApexPasswordStore = ApexKeychainPasswordStore()) {
         self.passwords = passwords
@@ -249,6 +263,32 @@ final class ApexManagerSettings: ApexPreferences {
         lock.lock()
         defer { lock.unlock() }
         return value
+    }
+
+    /// The current state as the app keeps it: encoded fresh, and the last good blob when that
+    /// encode fails (the schema stub only before the first success).
+    var rawState: [String: Any] {
+        lock.lock()
+        let snapshot = value
+        lock.unlock()
+        do {
+            let json = try encodeStateForStorage(snapshot)
+            lock.lock()
+            lastGoodStateJSON = json
+            lock.unlock()
+            return ["state": json]
+        } catch {
+            apexStateLogger.error("Apex: the manager state did not encode, \(error.localizedDescription)")
+            lock.lock()
+            let lastGood = lastGoodStateJSON
+            lock.unlock()
+            return ["state": lastGood ?? #"{"schemaVersion":1}"#]
+        }
+    }
+
+    /// Encode one state for storage through `stateEncoder`.
+    func encodeStateForStorage(_ state: ApexManagerState) throws -> String {
+        try stateEncoder(state)
     }
 
     /// Change the state and tell that it changed.

@@ -106,4 +106,50 @@ final class ApexStoreFileTests: XCTestCase {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(json["version"] as? Int, 1)
     }
+
+    func testANaNCellStillPersistsSanitized() throws {
+        let folder = try makeTemporaryFolder()
+        let queue = DispatchQueue(label: "ApexKitTests.store.nan")
+        let store = ApexStoreFile.open(TestLog(), folder: folder, writeQueue: queue)
+        var action = Action(acceptedAtMs: 10, amount: .nan, type: "NORMAL", journalTopSeq: 0, seenUnits: .infinity)
+        action.id = 5
+        store.putCell("12345678", BolusCell(id: 5, seq: 11, action: action, units: .nan, dayBolusUnits: .infinity))
+        queue.sync {}
+
+        // The write landed (sanitized), and the in-memory values are untouched.
+        let data = try Data(contentsOf: folder.appendingPathComponent("store.json"))
+        let persisted = try JSONDecoder().decode(MemoryStore.Contents.self, from: data)
+        let cell = try XCTUnwrap(persisted.cells["12345678"]?.first)
+        XCTAssertNil(cell.units)
+        XCTAssertNil(cell.dayBolusUnits)
+        XCTAssertEqual(cell.action?.amount, 0)
+        XCTAssertNil(cell.action?.seenUnits)
+        XCTAssertEqual(store.cells("12345678").first?.units?.isNaN, true)
+    }
+
+    func testRawStateFallsBackToTheLastGoodBlob() {
+        let settings = ApexManagerSettings(ApexManagerState())
+        settings.update { $0.serialNumber = "12345678" }
+        let good = settings.rawState
+        XCTAssertNotEqual(good["state"] as? String, #"{"schemaVersion":1}"#)
+
+        // Every double in the manager state is already sanitized, so no value can make the real
+        // encoder throw; force the failure through the internal seam instead.
+        settings.stateEncoder = { _ in
+            throw EncodingError.invalidValue(
+                "state", EncodingError.Context(codingPath: [], debugDescription: "forced encode failure")
+            )
+        }
+        XCTAssertEqual(settings.rawState["state"] as? String, good["state"] as? String)
+    }
+
+    func testRawStateBeforeTheFirstSuccessFallsBackToTheStub() {
+        let settings = ApexManagerSettings(ApexManagerState())
+        settings.stateEncoder = { _ in
+            throw EncodingError.invalidValue(
+                "state", EncodingError.Context(codingPath: [], debugDescription: "forced encode failure")
+            )
+        }
+        XCTAssertEqual(settings.rawState["state"] as? String, #"{"schemaVersion":1}"#)
+    }
 }
