@@ -93,6 +93,7 @@ public final class MemoryStore: ApexStore {
         lock.lock()
         defer { lock.unlock() }
         let kept = contents
+        let forgottenBefore = forgotten
         let brokenBefore = broken
         broken = nil
         depth += 1
@@ -101,6 +102,7 @@ public final class MemoryStore: ApexStore {
             let result = try block()
             if let fault = broken {
                 contents = kept
+                forgotten = forgottenBefore
                 broken = brokenBefore
                 throw fault
             }
@@ -110,6 +112,7 @@ public final class MemoryStore: ApexStore {
             return result
         } catch {
             contents = kept
+            forgotten = forgottenBefore
             broken = brokenBefore
             throw error
         }

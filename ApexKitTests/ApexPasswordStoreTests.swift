@@ -30,6 +30,14 @@ final class ApexPasswordStoreTests: XCTestCase {
         XCTAssertNil(store.password(forSerial: "12345678", alternate: true))
     }
 
+    func testTheMemoryStoreRefusesAnEmptySerial() {
+        let store = ApexMemoryPasswordStore()
+        XCTAssertFalse(store.setPassword("111111", forSerial: "", alternate: false))
+        XCTAssertNil(store.password(forSerial: "", alternate: false))
+        store.deletePasswords(forSerial: "")
+        XCTAssertNil(store.password(forSerial: "", alternate: false))
+    }
+
     func testASuccessfulWriteLeavesNoPasswordInTheStateJSON() {
         let store = ApexMemoryPasswordStore()
         var state = ApexManagerState()

@@ -391,3 +391,16 @@ final class BolusCellsTests: XCTestCase {
         XCTAssertNil(cells.take([bolusRecord(tenOClock, 20, 20)], offsetMs: 0, nowMs: nowMs))
     }
 }
+
+final class FaultyCellTests: XCTestCase {
+
+    func testGiveAboveTheWireMaximumRoundsToTheStepInsteadOfZero() {
+        var units = [0.0]
+        let rest = ApexProtocol.maximumBolusUnits + ApexProtocol.doseScale
+
+        let left = FaultyCell.give(&units, ceilings: [FaultyCell.noCeiling], rest: rest)
+
+        XCTAssertEqual(units[0], rest, accuracy: 1e-9)
+        XCTAssertEqual(left, 0.0, accuracy: 1e-9)
+    }
+}

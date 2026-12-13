@@ -31,7 +31,6 @@ public final class ApexBolusDelivery {
     /// The user asked to stop the running bolus, whether the pump accepted it or not.
     @Atomic private var bolusCancelPressed = false
     @Atomic private var stopRequested = false
-    @Atomic private var cancelSent = false
     /// The pump answered the bolus command with silence and no progress: it may hold the bolus.
     @Atomic private var uncertain = false
     private let stopLock = NSLock()
@@ -126,8 +125,6 @@ public final class ApexBolusDelivery {
         if takeStopRequest() {
             return .cancelledBeforeSend
         }
-        cancelSent = false
-
         let sentAt = time.nowMs()
         let answer = exchange.sendControlAndWait(
             ApexProtocol.ControlOpcode.bolus, payload: payload, group: ApexProtocol.groupControl
@@ -158,8 +155,7 @@ public final class ApexBolusDelivery {
                 lastReported = delivered
                 onProgress(delivered)
             }
-            if (bolusCancelPressed || uncertain) && !bolusCancelAccepted && !cancelSent {
-                cancelSent = true
+            if (bolusCancelPressed || uncertain) && !bolusCancelAccepted {
                 let answer = exchange.sendControlAndWait(
                     ApexProtocol.ControlOpcode.cancelBolus, payload: [0x00, 0x00], group: ApexProtocol.groupQuery
                 )

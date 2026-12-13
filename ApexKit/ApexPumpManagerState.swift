@@ -313,21 +313,18 @@ final class ApexManagerSettings: ApexPreferences {
     /// but whose sanitized pair is zero is not known, and neither is a positive value below the pump's
     /// half step, which would round to a zero limit on the wire.
     var limitsKnown: Bool {
-        state.limitsKnown &&
-            state.maxBolusUnits.isFinite && state.maxBolusUnits >= ApexProtocol.halfStep &&
-            state.maxBolusUnits <= ApexProtocol.maximumBolusUnits &&
-            state.maxBasalRate.isFinite && state.maxBasalRate >= ApexProtocol.halfStep &&
-            state.maxBasalRate <= ApexProtocol.maximumBolusUnits
+        let current = state
+        return ApexLimits.limitsAreKnown(
+            bolus: current.maxBolusUnits, basal: current.maxBasalRate, known: current.limitsKnown
+        )
     }
 
     /// Keep a pair of limits that the pump can carry; a nil or invalid value leaves the stored pair
     /// alone, and a known pair stays known.
     @discardableResult
     func applyLimits(maxBolusUnits: Double?, maxBasalRate: Double?) -> Bool {
-        guard let bolus = maxBolusUnits, bolus.isFinite, bolus >= ApexProtocol.halfStep,
-              bolus <= ApexProtocol.maximumBolusUnits,
-              let basal = maxBasalRate, basal.isFinite, basal >= ApexProtocol.halfStep,
-              basal <= ApexProtocol.maximumBolusUnits
+        guard let bolus = maxBolusUnits, let basal = maxBasalRate,
+              ApexLimits.limitsAreKnown(bolus: bolus, basal: basal, known: true)
         else { return limitsKnown }
         update { state in
             state.maxBolusUnits = bolus
