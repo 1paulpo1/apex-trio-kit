@@ -23,6 +23,12 @@ struct RecordedAlert: Equatable {
     let identifier: LoopKit.Alert.Identifier
 }
 
+/// The reservoir value handed back by the recording delegate, at the date and volume it was given.
+private struct RecordedReservoirValue: ReservoirValue {
+    let startDate: Date
+    let unitVolume: Double
+}
+
 /// Records the pump events and the alerts handed to the app delegate; every other callback is a no-op.
 final class RecordingPumpManagerDelegate: PumpManagerDelegate {
     private(set) var receivedEvents: [NewPumpEvent] = []
@@ -62,10 +68,18 @@ final class RecordingPumpManagerDelegate: PumpManagerDelegate {
     func pumpManagerPumpWasReplaced(_ pumpManager: PumpManager) {}
     func pumpManager(_ pumpManager: PumpManager, didUpdatePumpRecordsBasalProfileStartEvents pumpRecordsBasalProfileStartEvents: Bool) {}
     func pumpManager(_ pumpManager: PumpManager, didError error: PumpManagerError) {}
-    func pumpManager(_ pumpManager: PumpManager, didReadReservoirValue units: Double, at date: Date, completion: @escaping (Result<(newValue: ReservoirValue, lastValue: ReservoirValue?, areStoredValuesContinuous: Bool), Error>) -> Void) {}
+    func pumpManager(_ pumpManager: PumpManager, didReadReservoirValue units: Double, at date: Date, completion: @escaping (Result<(newValue: ReservoirValue, lastValue: ReservoirValue?, areStoredValuesContinuous: Bool), Error>) -> Void) {
+        completion(.success((
+            newValue: RecordedReservoirValue(startDate: date, unitVolume: units),
+            lastValue: nil,
+            areStoredValuesContinuous: true
+        )))
+    }
     func pumpManager(_ pumpManager: PumpManager, didAdjustPumpClockBy adjustment: TimeInterval) {}
     func pumpManagerDidUpdateState(_ pumpManager: PumpManager) {}
-    func pumpManager(_ pumpManager: PumpManager, didRequestBasalRateScheduleChange basalRateSchedule: BasalRateSchedule, completion: @escaping (Error?) -> Void) {}
+    func pumpManager(_ pumpManager: PumpManager, didRequestBasalRateScheduleChange basalRateSchedule: BasalRateSchedule, completion: @escaping (Error?) -> Void) {
+        completion(nil)
+    }
     func startDateToFilterNewPumpEvents(for manager: PumpManager) -> Date { Date() }
     func pumpManager(_ pumpManager: PumpManager, didUpdate status: PumpManagerStatus, oldStatus: PumpManagerStatus) {}
     func deviceManager(_ manager: DeviceManager, logEventForDeviceIdentifier deviceIdentifier: String?, type: DeviceLogEntryType, message: String, completion: ((Error?) -> Void)?) {}

@@ -40,6 +40,15 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertFalse(state.limitsKnown)
     }
 
+    func testASanitizedToZeroPairIsNotKnownLimits() {
+        var state = ApexManagerState()
+        state.limitsKnown = true
+        state.maxBolusUnits = 0
+        state.maxBasalRate = 2.5
+
+        XCTAssertFalse(ApexManagerSettings(state).limitsKnown)
+    }
+
     func testApplyLimitsNeedsTwoPositiveFiniteValues() {
         let settings = ApexManagerSettings(ApexManagerState())
 

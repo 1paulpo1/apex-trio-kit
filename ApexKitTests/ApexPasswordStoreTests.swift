@@ -82,6 +82,37 @@ final class ApexPasswordStoreTests: XCTestCase {
         XCTAssertEqual(settings.btPasswordAlternate, "333333")
     }
 
+    func testClearingTheAlternatePasswordLeavesNoResurrection() {
+        let store = ApexMemoryPasswordStore()
+        var state = ApexManagerState()
+        state.serialNumber = "12345678"
+        let settings = ApexManagerSettings(state, passwords: store)
+
+        settings.btPassword = "654321"
+        settings.btPasswordAlternate = "111111"
+        XCTAssertEqual(store.password(forSerial: "12345678", alternate: true), "111111")
+
+        settings.btPasswordAlternate = ""
+
+        XCTAssertEqual(settings.btPasswordAlternate, "")
+        XCTAssertNil(store.password(forSerial: "12345678", alternate: true))
+        XCTAssertEqual(settings.btPassword, "654321")
+    }
+
+    func testReadyWithAPasswordHeldOnlyInTheStore() {
+        let store = ApexMemoryPasswordStore()
+        XCTAssertTrue(store.setPassword("123456", forSerial: "12345678", alternate: false))
+        var state = ApexManagerState()
+        state.serialNumber = "12345678"
+        let manager = ApexPumpManager(state: state, passwords: store)
+        // Onboarded after init, so the driver is not started against a real link in the test.
+        manager.settings.update { $0.onboarded = true }
+
+        XCTAssertEqual(manager.settings.state.btPassword, "")
+        XCTAssertEqual(manager.settings.btPassword, "123456")
+        XCTAssertTrue(manager.ready)
+    }
+
     func testAFailedMigrationKeepsThePasswordUntilItSucceeds() throws {
         let failing = ApexFailingPasswordStore()
         let legacy = try XCTUnwrap(managerState(rawJSON: #"{"serialNumber":"12345678","btPassword":"654321"}"#))

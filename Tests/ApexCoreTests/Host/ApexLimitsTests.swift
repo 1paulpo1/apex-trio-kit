@@ -61,40 +61,48 @@ final class ApexLimitsTests: XCTestCase {
 
     func testUnknownLimitsWriteNothing() throws {
         let base = statusCard()
-        let ready = ApexPumpState.StatusCard(status: base.status, raw: [], readAtMs: 0, settings: try settings())
+        let ready = ApexPumpState.StatusCard(
+            status: base.status, raw: [], readAtMs: 0, settings: try settings(maxBolusRaw: 240, maxBasalRaw: 100)
+        )
 
         limits.onHeartbeat(serial, ready)
 
         XCTAssertTrue(written.isEmpty)
         XCTAssertTrue(cancelled.isEmpty)
         XCTAssertTrue(notifier.posted.isEmpty)
-        XCTAssertFalse(limits.matches(try settings()))
+        XCTAssertFalse(limits.matches(try settings(maxBolusRaw: 240, maxBasalRaw: 100)))
     }
 
     func testOutOfRangeLimitsWriteNothing() throws {
         preferences.limitsKnown = true
         preferences.maxBolusUnits = ApexProtocol.maximumBolusUnits + 1
         let base = statusCard()
-        let ready = ApexPumpState.StatusCard(status: base.status, raw: [], readAtMs: 0, settings: try settings())
+        let ready = ApexPumpState.StatusCard(
+            status: base.status, raw: [], readAtMs: 0, settings: try settings(maxBolusRaw: 240, maxBasalRaw: 100)
+        )
 
         limits.onHeartbeat(serial, ready)
 
         XCTAssertTrue(written.isEmpty)
         XCTAssertTrue(cancelled.isEmpty)
-        XCTAssertFalse(limits.matches(try settings()))
+        XCTAssertTrue(notifier.posted.isEmpty)
+        XCTAssertFalse(limits.matches(try settings(maxBolusRaw: 240, maxBasalRaw: 100)))
     }
 
     func testASubHalfStepLimitWritesNothing() throws {
         preferences.limitsKnown = true
         preferences.maxBolusUnits = ApexProtocol.doseScale / 4
         let base = statusCard()
-        let ready = ApexPumpState.StatusCard(status: base.status, raw: [], readAtMs: 0, settings: try settings())
+        let ready = ApexPumpState.StatusCard(
+            status: base.status, raw: [], readAtMs: 0, settings: try settings(maxBolusRaw: 240, maxBasalRaw: 100)
+        )
 
         limits.onHeartbeat(serial, ready)
 
         XCTAssertTrue(written.isEmpty)
         XCTAssertTrue(cancelled.isEmpty)
-        XCTAssertFalse(limits.matches(try settings()))
+        XCTAssertTrue(notifier.posted.isEmpty)
+        XCTAssertFalse(limits.matches(try settings(maxBolusRaw: 240, maxBasalRaw: 100)))
     }
 
     func testKnownLimitsAreWrittenWithTheAppValues() throws {

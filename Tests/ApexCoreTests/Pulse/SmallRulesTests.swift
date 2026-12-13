@@ -743,6 +743,17 @@ final class ApexPumpStateTests: XCTestCase {
         XCTAssertFalse(ApexStamp.digits)
     }
 
+    func testResetClearsTheStampFormWhenNoVersionWasEverRead() {
+        let state = ApexPumpState()
+        ApexStamp.digits = true
+        defer { ApexStamp.digits = false }
+
+        state.reset()
+
+        XCTAssertFalse(ApexStamp.digits)
+        XCTAssertNil(state.version)
+    }
+
     func testANewPumpOnLinkUpForgetsTheOldVersionAndStampForm() {
         let log = CollectingLog()
         let preferences = TestPreferences()

@@ -369,6 +369,23 @@ final class BolusCellsTests: XCTestCase {
         XCTAssertEqual(cells.topSeq(), 14)
     }
 
+    func testCorruptCounterAboveAnEmptyCurrentJournalRestartsAboveLingeringCells() {
+        let older = bolusRecord(tenOClock - 60, 20, 20)
+        let newer = bolusRecord(tenOClock, 20, 20)
+        store.putCell(serial, BolusCell(seq: 11, bytes: older.frame.raw))
+        store.putCell(serial, BolusCell(seq: 12, bytes: newer.frame.raw))
+        // A parseable first number above the lingering cells: the journal they belong to is empty now.
+        store.putState(serial, BolusCells.fromKey, "20")
+        store.putState(serial, BolusCells.counterKey, "garbage")
+        store.putState(serial, BolusCells.readAtKey, "1000")
+
+        let added = cells.restart([newer, older], offsetMs: 0, nowMs: nowMs)
+
+        XCTAssertNil(store.violation)
+        XCTAssertEqual(added.records.map(\.seq), [13, 14])
+        XCTAssertTrue(added.records.allSatisfy { $0.seq > 12 })
+    }
+
     func testMissingCounterWithNoCellsKeepsFirstReadBehavior() {
         XCTAssertEqual(cells.topSeq(), 0)
         XCTAssertNil(cells.take([bolusRecord(tenOClock, 20, 20)], offsetMs: 0, nowMs: nowMs))

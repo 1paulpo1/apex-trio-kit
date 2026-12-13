@@ -1,7 +1,8 @@
 /// The stamp of a record: six bytes, year to second, or three for a date. Pumps write the numbers
 /// in one of two forms by their protocol: a 4.10 pump as decimal digits, the byte 0x25 for 25, a
-/// newer one plain, each byte the number, see `ApexVersion.stampsInDigits`. The form is set once for
-/// the link, when the version is read, see `digits`; every record of the pump reads in it, the
+/// newer one plain, each byte the number, see `ApexVersion.stampsInDigits`. The form is set for
+/// the link when the version is read, and cleared when the version is forgotten or the pump state
+/// is reset, see `digits`; every record of the pump reads in it, the
 /// copies kept in the store too, since they are of the same pump.
 ///
 /// A stamp that does not read in the form, a byte that is not two digits, is read plain, as it
@@ -11,8 +12,8 @@
 /// Status V1 does not come through here: its clock is plain on every protocol.
 public enum ApexStamp {
 
-    /// True when the pump on the link writes its stamps as decimal digits. Set when the version is read,
-    /// on the queue of the exchange, and read there.
+    /// True when the pump on the link writes its stamps as decimal digits. Set when the version is read
+    /// and cleared when it is forgotten or the pump state is reset, on the queue of the exchange, and read there.
     @Atomic public static var digits = false
 
     /// Six bytes at `responseDataOffset` as whole seconds on a UTC calendar: the pump's wall clock as a key.
