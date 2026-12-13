@@ -79,6 +79,31 @@ final class BolusAccountTests: XCTestCase {
         XCTAssertTrue(kept.lastWordSeen)
     }
 
+    func testProgressFramesDoNotPersistTheStoreButFinishedPersistsOnceWithTheFinalDose() throws {
+        let store = MemoryStore()
+        var keptCount = 0
+        store.onKept = { _ in keptCount += 1 }
+        let account = BolusAccount(store, serial)
+        let action = account.commandAccepted(acceptedAtMs: tenOClock * 1000, units: 1.0, type: "NORMAL").action
+        XCTAssertEqual(keptCount, 1, "commandAccepted persists as before")
+        keptCount = 0
+
+        var running = account.progress(action, seenUnits: 0.2)
+        running = account.progress(running, seenUnits: 0.5)
+        running = account.progress(running, seenUnits: 0.8)
+        XCTAssertEqual(keptCount, 0)
+        XCTAssertEqual(try XCTUnwrap(store.cells(serial).first?.action?.seenUnits), 0.8, accuracy: 1e-9)
+
+        let ended = account.finished(
+            running, reportedUnits: 0.85, frames: 5, cancelPressed: false, cancelAccepted: false, completed: true
+        )
+        XCTAssertEqual(keptCount, 1)
+        let kept = try XCTUnwrap(store.cells(serial).first?.action)
+        XCTAssertEqual(kept, ended)
+        XCTAssertEqual(try XCTUnwrap(kept.seenUnits), 0.85, accuracy: 1e-9)
+        XCTAssertEqual(kept.frames, 5)
+    }
+
     func testCancelledWithAFrameSeenTheRowShowsTheLastFrameAtOnceNothingSeenOrAllGivenTheRowStays() throws {
         let stopped = accepted(0, 1.0)
         let shown = try XCTUnwrap(account.seenRow(finished(stopped, 0.4, frames: 3, pressed: true, cancelled: true, completed: false)))

@@ -37,6 +37,38 @@ final class MemoryStoreCellIdTests: XCTestCase {
         XCTAssertEqual(store.cells("12345678").first?.units, 1.0)
     }
 
+    func testVolatilePutsDoNotPersistOutsideATransaction() {
+        let store = MemoryStore()
+        var keptCount = 0
+        store.onKept = { _ in keptCount += 1 }
+
+        _ = store.putCellVolatile("12345678", BolusCell(seq: 11, units: 0.5))
+        _ = store.putCellVolatile("12345678", BolusCell(id: 1, seq: 11, units: 0.75))
+        XCTAssertEqual(keptCount, 0)
+        XCTAssertEqual(store.cells("12345678").first?.units, 0.75)
+
+        _ = store.putCell("12345678", BolusCell(id: 1, seq: 11, units: 1.0))
+        XCTAssertEqual(keptCount, 1)
+    }
+
+    func testVolatilePutInsideATransactionRollsBackAndCommitsOnce() throws {
+        let store = MemoryStore()
+        var keptCount = 0
+        store.onKept = { _ in keptCount += 1 }
+
+        struct Boom: Error {}
+        XCTAssertThrowsError(try store.transaction {
+            _ = store.putCellVolatile("12345678", BolusCell(seq: 11, units: 0.5))
+            throw Boom()
+        })
+        XCTAssertTrue(store.cells("12345678").isEmpty)
+        XCTAssertEqual(keptCount, 0)
+
+        try store.transaction { _ = store.putCellVolatile("12345678", BolusCell(seq: 11, units: 0.5)) }
+        XCTAssertEqual(keptCount, 1)
+        XCTAssertEqual(store.cells("12345678").first?.units, 0.5)
+    }
+
     func testPutCellSameIdSameSeqStillUpdates() {
         let store = MemoryStore()
         _ = store.putCell("12345678", BolusCell(id: 4, seq: 11, units: 1.0))
