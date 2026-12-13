@@ -137,17 +137,24 @@ public final class ApexTrace {
         lock.unlock()
     }
 
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+
     static func clean(_ value: Any?) -> String {
         let text: String
         switch value {
         case nil: text = "-"
         case let flag as Bool: text = flag ? "1" : "0"
         // Doses and rates to three decimals, always with a dot so the report needs no locale.
-        case let number as Double: text = String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), number)
+        case let number as Double: text = String(format: "%.3f", locale: Self.posixLocale, number)
         case let some?: text = "\(some)"
         }
         if text.isEmpty { return "-" }
-        return String(text.map { $0 == "|" || $0 == "=" || $0.isWhitespace ? "_" : $0 })
+        var cleaned = String.UnicodeScalarView()
+        cleaned.reserveCapacity(text.unicodeScalars.count)
+        for scalar in text.unicodeScalars {
+            cleaned.append(scalar == "|" || scalar == "=" || scalar.properties.isWhitespace ? "_" : scalar)
+        }
+        return String(cleaned)
     }
 
     /// What a reader greps for. Deliberately unlike any word the ordinary log uses.

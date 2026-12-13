@@ -441,8 +441,8 @@ final class ApexManagerLog: ApexLog {
     }
 
     private func keep(_ level: String, _ message: String) {
-        let stamp = ISO8601DateFormatter().string(from: Date())
         lock.lock()
+        let stamp = Self.stampFormatter.string(from: Date())
         kept.append("\(stamp) \(level) \(message)")
         if kept.count > Self.linesKept { kept.removeFirst(kept.count - Self.linesKept) }
         lock.unlock()
@@ -469,6 +469,8 @@ final class ApexManagerLog: ApexLog {
         keep("E", message)
         onProblem?(message)
     }
+
+    private static let stampFormatter = ISO8601DateFormatter()
 
     private static let linesKept = 800
 }
