@@ -66,7 +66,9 @@ final class ApexStoreFileTests: XCTestCase {
 
         XCTAssertEqual(store.current.version, 1)
         XCTAssertEqual(store.cells("12345678").first?.seq, 11)
-        XCTAssertEqual(store.current.nextCellId, 1)
+        // No counter was saved (reads as 1), but the kept cell has id 3: loading reconciles
+        // the next id above it, so id 3 is never handed out again.
+        XCTAssertEqual(store.current.nextCellId, 4)
     }
 
     func testAFutureVersionFileIsQuarantinedNotEmptied() throws {

@@ -68,6 +68,10 @@ public final class MemoryStore: ApexStore {
 
     public init(_ contents: Contents = Contents()) {
         self.contents = contents
+        // A contents kept with a lagging counter would hand out an id a kept cell already has:
+        // never issue an id at or below the highest one kept.
+        let highest = self.contents.cells.values.flatMap { $0 }.map(\.id).max() ?? 0
+        self.contents.nextCellId = max(self.contents.nextCellId, highest + 1)
     }
 
     /// What the store holds now.
@@ -154,6 +158,14 @@ public final class MemoryStore: ApexStore {
         // One cell per record number: a second one is an error of the driver, and nothing of it is kept.
         if let seq = stored.seq, list.contains(where: { $0.seq == seq && $0.id != stored.id }) {
             broken = CodeFaultError("two cells for record \(seq)")
+            return stored
+        }
+        // A sequenced cell is only ever updated by its own record's follow-ups, which carry the
+        // seq: putting a different (or no) seq under its id would silently replace its record.
+        if let existing = list.first(where: { $0.id == stored.id }),
+           let existingSeq = existing.seq,
+           stored.seq != existing.seq {
+            broken = CodeFaultError("cell \(stored.id) would overwrite record \(existingSeq) with \(String(describing: stored.seq))")
             return stored
         }
         if cell.id == 0 { contents.nextCellId += 1 }
