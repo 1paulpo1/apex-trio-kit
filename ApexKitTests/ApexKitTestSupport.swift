@@ -23,6 +23,46 @@ struct RecordedAlert: Equatable {
     let identifier: LoopKit.Alert.Identifier
 }
 
+/// A gate an alert issue can wait at: while it is shut, `wait()` suspends until `open()` is called,
+/// and once open every later wait passes at once. `onEnter` fires after the wait is registered, so a
+/// test that hears it knows the issue is truly suspended and `open()` cannot be missed.
+final class AlertIssueGate {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var opened = false
+    var onEnter: (() -> Void)?
+
+    func wait() async {
+        lock.lock()
+        if opened {
+            lock.unlock()
+            return
+        }
+        let onEnter = self.onEnter
+        lock.unlock()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if opened {
+                lock.unlock()
+                continuation.resume()
+                return
+            }
+            self.continuation = continuation
+            lock.unlock()
+            onEnter?()
+        }
+    }
+
+    func open() {
+        lock.lock()
+        opened = true
+        let continuation = self.continuation
+        self.continuation = nil
+        lock.unlock()
+        continuation?.resume()
+    }
+}
+
 /// The reservoir value handed back by the recording delegate, at the date and volume it was given.
 private struct RecordedReservoirValue: ReservoirValue {
     let startDate: Date
@@ -34,6 +74,8 @@ final class RecordingPumpManagerDelegate: PumpManagerDelegate {
     private(set) var receivedEvents: [NewPumpEvent] = []
     var onEvents: (() -> Void)?
     var onAlert: (() -> Void)?
+    /// When set, an issue waits at this gate (suspended, unrecorded) until the gate opens.
+    var issueGate: AlertIssueGate?
     var automaticDosingEnabled = true
     var automatedTreatmentState: AutomatedTreatmentState?
     var detectedSystemTimeOffset: TimeInterval = 0
@@ -83,7 +125,10 @@ final class RecordingPumpManagerDelegate: PumpManagerDelegate {
     func startDateToFilterNewPumpEvents(for manager: PumpManager) -> Date { Date() }
     func pumpManager(_ pumpManager: PumpManager, didUpdate status: PumpManagerStatus, oldStatus: PumpManagerStatus) {}
     func deviceManager(_ manager: DeviceManager, logEventForDeviceIdentifier deviceIdentifier: String?, type: DeviceLogEntryType, message: String, completion: ((Error?) -> Void)?) {}
-    func issueAlert(_ alert: LoopKit.Alert) async { recordAlert(kind: .issue, identifier: alert.identifier) }
+    func issueAlert(_ alert: LoopKit.Alert) async {
+        if let issueGate { await issueGate.wait() }
+        recordAlert(kind: .issue, identifier: alert.identifier)
+    }
     func retractAlert(identifier: LoopKit.Alert.Identifier) async { recordAlert(kind: .retract, identifier: identifier) }
     func doesIssuedAlertExist(identifier: LoopKit.Alert.Identifier) async throws -> Bool { false }
     func lookupAllUnretracted(managerIdentifier: String) async throws -> [LoopKit.PersistedAlert] { [] }

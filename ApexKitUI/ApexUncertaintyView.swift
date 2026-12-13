@@ -4,10 +4,16 @@ import SwiftUI
 import UIKit
 
 final class ApexUncertaintyModel: ObservableObject {
-    @Published private(set) var uncertain: Bool
+    private let pumpManager: ApexPumpManager
+
     init(_ pumpManager: ApexPumpManager) {
-        uncertain = pumpManager.status.deliveryIsUncertain
+        self.pumpManager = pumpManager
     }
+
+    /// Read live on every access, so the screen shows the uncertainty as it is now rather than
+    /// as it was when the screen opened. The view re-renders when it is presented again; there
+    /// is no observer keeping it current in between.
+    var uncertain: Bool { pumpManager.status.deliveryIsUncertain }
 }
 
 struct ApexUncertaintyView: View {

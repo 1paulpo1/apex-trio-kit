@@ -197,8 +197,12 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
             wanted = false
             generation += 1
             retryWaiting = false
+            // End the attempt now, through the one path that ends links: `current` and the link
+            // state clear and `onLinkDown` fires here, instead of waiting for a disconnect the
+            // stack may never report for a link being cancelled. The back-off `end` sets is
+            // harmless with `wanted == false`, and the generation bump stops any retry.
             if let attempt = current {
-                central?.cancelPeripheralConnection(attempt.peripheral)
+                end("teardown", .letGo, attempt)
             }
         }
         if DispatchQueue.getSpecific(key: queueKey) != nil {

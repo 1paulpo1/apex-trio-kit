@@ -274,7 +274,9 @@ final class ApexManagerSettings: ApexPreferences {
         do {
             let json = try encodeStateForStorage(snapshot)
             lock.lock()
-            lastGoodStateJSON = json
+            // The state may have moved on while encoding outside the lock: only a blob that is
+            // still the current state's becomes the last good one a later failure falls back to.
+            if value == snapshot { lastGoodStateJSON = json }
             lock.unlock()
             return ["state": json]
         } catch {
@@ -286,9 +288,13 @@ final class ApexManagerSettings: ApexPreferences {
         }
     }
 
-    /// Encode one state for storage through `stateEncoder`.
+    /// Encode one state for storage through `stateEncoder`, captured under `lock` so the closure
+    /// a caller relies on is the one in place when the encode starts.
     func encodeStateForStorage(_ state: ApexManagerState) throws -> String {
-        try stateEncoder(state)
+        lock.lock()
+        let encoder = stateEncoder
+        lock.unlock()
+        return try encoder(state)
     }
 
     /// Change the state and tell that it changed.

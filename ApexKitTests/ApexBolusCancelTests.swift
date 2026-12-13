@@ -103,4 +103,50 @@ final class ApexBolusCancelTests: XCTestCase {
         XCTAssertFalse(manager.settings.state.onboarded)
         XCTAssertNil(passwords.password(forSerial: "12345678", alternate: false))
     }
+
+    func testStartingANewPairingCancelsThePreviousAttemptExactlyOnce() {
+        var state = ApexManagerState()
+        state.serialNumber = "87654321"
+        let passwords = ApexMemoryPasswordStore()
+        let manager = ApexPumpManager(state: state, passwords: passwords)
+        manager.settings.btPassword = "111111"
+
+        var doneACount = 0
+        var doneAMessage: String?
+        var doneBCount = 0
+        var doneBMessage: String?
+
+        // Pair A never answers in the test environment.
+        manager.pair(address: "A-ADDR", serial: "11112222", password: "222222", insulin: nil) { failure in
+            doneACount += 1
+            doneAMessage = failure
+        }
+        XCTAssertEqual(manager.settings.state.serialNumber, "11112222")
+        XCTAssertEqual(manager.settings.btPassword, "222222")
+
+        // Starting pair B settles A at once: answered once, cancelled, and rolled back before
+        // B's snapshot is taken, so B's attempt is what the settings now show.
+        manager.pair(address: "B-ADDR", serial: "33334444", password: "444444", insulin: nil) { failure in
+            doneBCount += 1
+            doneBMessage = failure
+        }
+        XCTAssertEqual(doneACount, 1)
+        XCTAssertEqual(doneAMessage, "Pairing was cancelled.")
+        XCTAssertEqual(manager.settings.state.serialNumber, "33334444")
+        XCTAssertEqual(manager.settings.state.pumpAddress, "B-ADDR")
+        XCTAssertEqual(manager.settings.btPassword, "444444")
+        XCTAssertNil(passwords.password(forSerial: "11112222", alternate: false))
+
+        // Cancelling B answers it once and puts the original snapshot back.
+        manager.cancelPairing()
+        manager.cancelPairing()
+        XCTAssertEqual(doneBCount, 1)
+        XCTAssertEqual(doneBMessage, "Pairing was cancelled.")
+        XCTAssertEqual(doneACount, 1)
+        XCTAssertEqual(manager.settings.state.serialNumber, "87654321")
+        XCTAssertEqual(manager.settings.state.pumpAddress, "")
+        XCTAssertEqual(manager.settings.btPassword, "111111")
+        XCTAssertFalse(manager.settings.state.onboarded)
+        XCTAssertNil(passwords.password(forSerial: "33334444", alternate: false))
+    }
 }
