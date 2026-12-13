@@ -34,6 +34,13 @@ public final class BolusCells {
     private let store: ApexStore
     private let serial: String
 
+    /// The journal cells as last read from the store, reused until this instance writes cells itself:
+    /// cleared after the writes in `keep`, `settled` and `prune`, never before them, so what a settle
+    /// wrote is what the next read here sees. An instance serves one settle (`take`, `keys`, `settled`,
+    /// `prune`) and no record-bearing cell is written behind its back in between: a bolus of ours accepted
+    /// meanwhile keeps a cell with no bytes, which the journal view filters out.
+    private var cachedJournalCells: [BolusCell]?
+
     public init(_ store: ApexStore, _ serial: String) {
         self.store = store
         self.serial = serial
@@ -140,6 +147,7 @@ public final class BolusCells {
             store.putCell(serial, BolusCell(seq: record.seq, bytes: record.frame.raw, offsetMs: record.offsetMs))
         }
         store.putState(serial, Self.readAtKey, String(nowMs))
+        cachedJournalCells = nil
         return Added(records: records, previousTopAtMs: previousTopAtMs, previousReadAtMs: previousReadAtMs)
     }
 
@@ -225,10 +233,13 @@ public final class BolusCells {
 
     /// The cells with a record of the journal the pump keeps now, oldest first.
     private func journalCells() -> [BolusCell] {
+        if let cachedJournalCells { return cachedJournalCells }
         let from = journalFrom()
-        return store.cells(serial)
+        let cells = store.cells(serial)
             .filter { $0.bytes != nil && ($0.seq ?? 0) >= from }
             .sorted { ($0.seq ?? 0) < ($1.seq ?? 0) }
+        cachedJournalCells = cells
+        return cells
     }
 
     /// The reconciliation filled the cells: each `Filled` goes to its cell. A record that is the record of
@@ -261,6 +272,7 @@ public final class BolusCells {
                 store.putCell(serial, cell)
             }
         }
+        cachedJournalCells = nil
     }
 
     /// Keep as many records as the pump's journal holds, `capacity`: a cell whose record is that many
@@ -273,6 +285,7 @@ public final class BolusCells {
             return !cell.open && (cell.action?.journalTopSeq ?? 0) <= floor
         }
         store.dropCells(serial, gone.map { $0.id })
+        cachedJournalCells = nil
     }
 
     /// Number `newestFirst` above the newest record given. `byStamp`: the records of a journal taken whole
