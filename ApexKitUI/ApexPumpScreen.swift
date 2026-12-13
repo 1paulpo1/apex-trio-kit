@@ -8,7 +8,7 @@ import UIKit
 /// What the pump screen shows: read from the driver every two seconds while the screen is open.
 final class ApexPumpScreenModel: ObservableObject {
 
-    struct Line: Identifiable {
+    struct Line: Identifiable, Equatable {
         let name: String
         let value: String
         var id: String { name }
@@ -88,45 +88,51 @@ final class ApexPumpScreenModel: ObservableObject {
         let pump = pumpManager.driver.pumpState
         let state = pumpManager.settings.state
 
-        initialized = pump.isInitialized
-        isSuspended = pump.isInitialized && pump.suspended
-        pumpLocked = pump.locked
-        hasAlarm = !pump.activeAlarmCodes.isEmpty
-        unsupported = pump.unsupported
-        settings = pump.settings
-        batteryVolts = pump.statusV2?.batteryVolts
-        batteryPercent = pump.batteryPercent
+        // Each `@Published` is assigned only when it changed: this read runs every two seconds
+        // while the screen is open, and an unchanged assignment would still republish the screen.
+        let newInitialized = pump.isInitialized
+        let newIsSuspended = pump.isInitialized && pump.suspended
+        let newPumpLocked = pump.locked
+        let newHasAlarm = !pump.activeAlarmCodes.isEmpty
+        let newUnsupported = pump.unsupported
+        let newSettings = pump.settings
+        let newBatteryVolts = pump.statusV2?.batteryVolts
+        let newBatteryPercent = pump.batteryPercent
 
+        let newDeliveryText: String
+        let newReservoirText: String
         if !pump.isInitialized {
-            deliveryText = "—"
-            reservoirText = "—"
+            newDeliveryText = "—"
+            newReservoirText = "—"
         } else if pump.suspended {
-            deliveryText = "Suspended"
-            reservoirText = String(format: "%.1f U", pump.reservoirUnits)
+            newDeliveryText = "Suspended"
+            newReservoirText = String(format: "%.1f U", pump.reservoirUnits)
         } else if pump.tbrActive {
-            deliveryText = String(format: "%.3f U/h temp", pump.tbrRate)
-            reservoirText = String(format: "%.1f U", pump.reservoirUnits)
+            newDeliveryText = String(format: "%.3f U/h temp", pump.tbrRate)
+            newReservoirText = String(format: "%.1f U", pump.reservoirUnits)
         } else {
-            deliveryText = String(format: "%.3f U/h", pump.scheduledBasalRate)
-            reservoirText = String(format: "%.1f U", pump.reservoirUnits)
+            newDeliveryText = String(format: "%.3f U/h", pump.scheduledBasalRate)
+            newReservoirText = String(format: "%.1f U", pump.reservoirUnits)
         }
 
-        if let volts = batteryVolts, let percent = batteryPercent {
-            batteryText = String(format: "%.2f V (%d%%)", volts, percent)
-        } else if let volts = batteryVolts {
-            batteryText = String(format: "%.2f V", volts)
-        } else if let percent = batteryPercent {
-            batteryText = "\(percent)%"
+        let newBatteryText: String
+        if let volts = newBatteryVolts, let percent = newBatteryPercent {
+            newBatteryText = String(format: "%.2f V (%d%%)", volts, percent)
+        } else if let volts = newBatteryVolts {
+            newBatteryText = String(format: "%.2f V", volts)
+        } else if let percent = newBatteryPercent {
+            newBatteryText = "\(percent)%"
         } else {
-            batteryText = "—"
+            newBatteryText = "—"
         }
 
+        let newConnectionText: String
         if pumpManager.link.isConnected {
-            connectionText = "Connected"
+            newConnectionText = "Connected"
         } else if pumpManager.link.isConnecting {
-            connectionText = "Connecting"
+            newConnectionText = "Connecting"
         } else {
-            connectionText = "Not connected"
+            newConnectionText = "Not connected"
         }
 
         var pumpNow: [Line] = []
@@ -138,7 +144,20 @@ final class ApexPumpScreenModel: ObservableObject {
         pumpNow.append(Line(name: "Link", value: "\(pumpManager.link.state)"))
         pumpNow.append(Line(name: "Last answer", value: Self.time(pump.lastConnection)))
         pumpNow.append(Line(name: "Last heartbeat", value: Self.time(pump.lastHeartbeatAtMs)))
-        pumpLines = pumpNow
+
+        if initialized != newInitialized { initialized = newInitialized }
+        if isSuspended != newIsSuspended { isSuspended = newIsSuspended }
+        if pumpLocked != newPumpLocked { pumpLocked = newPumpLocked }
+        if hasAlarm != newHasAlarm { hasAlarm = newHasAlarm }
+        if unsupported != newUnsupported { unsupported = newUnsupported }
+        if settings != newSettings { settings = newSettings }
+        if batteryVolts != newBatteryVolts { batteryVolts = newBatteryVolts }
+        if batteryPercent != newBatteryPercent { batteryPercent = newBatteryPercent }
+        if deliveryText != newDeliveryText { deliveryText = newDeliveryText }
+        if reservoirText != newReservoirText { reservoirText = newReservoirText }
+        if batteryText != newBatteryText { batteryText = newBatteryText }
+        if connectionText != newConnectionText { connectionText = newConnectionText }
+        if pumpLines != pumpNow { pumpLines = pumpNow }
     }
 
     func setHeartbeatPeriod(_ minutes: Int) {
@@ -227,9 +246,19 @@ final class ApexPumpScreenModel: ObservableObject {
         }
     }
 
+    // Cached instead of a fresh formatter per read. A static formatter freezes the locale at
+    // first use, so a mid-session system locale change applies on next launch — as it does for
+    // this screen's other localized strings.
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .medium
+        return formatter
+    }()
+
     private static func time(_ ms: Int) -> String {
         if ms <= 0 { return "never" }
-        return DateFormatter.localizedString(from: ApexHostRows.date(ms), dateStyle: .none, timeStyle: .medium)
+        return timeFormatter.string(from: ApexHostRows.date(ms))
     }
 }
 

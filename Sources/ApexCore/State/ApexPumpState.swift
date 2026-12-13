@@ -183,8 +183,12 @@ public final class ApexPumpState {
     /// By voltage from Status V2 when the pump has given it; else by the bars of the last Status V1; nil before any status.
     public var batteryPercent: Int? { battery }
 
-    private func updateBattery() {
+    private func applyBatteryValue() {
         battery = statusV2?.batteryPercent ?? statusCard?.status.batteryPercent
+    }
+
+    private func updateBattery() {
+        applyBatteryValue()
         onChange?(.battery)
     }
 
@@ -194,9 +198,11 @@ public final class ApexPumpState {
     /// Put a status report in place of the last one, with `settings` from the same frame when it carried them.
     public func applyStatus(_ status: ApexStatusV1, raw: [UInt8], readAtMs: Int, settings: ApexSettings? = nil) {
         card = StatusCard(status: status, raw: raw, readAtMs: readAtMs, settings: settings ?? statusCard?.settings)
+        applyBatteryValue()
+        // Backing storage, not the `lastConnection` setter: the setter fires `.connection`, and
+        // this path fires the one `.status` below, with battery and connection time already fresh.
+        connectionMs = readAtMs
         onChange?(.status)
-        updateBattery()
-        lastConnection = readAtMs
     }
 
     public func applyStatusV2(_ status: ApexStatusV2) {
