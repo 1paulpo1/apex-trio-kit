@@ -254,11 +254,12 @@ struct ApexPumpScreen: View {
                 NavigationLink("Driver settings") { ApexPumpDriverView(model: model) }
             }
             Section(
-                header: Text("Danger zone")
+                header: Text("Security")
             ) {
-                Button { askChangePassword = true } label: {
+                Button {
+                    askChangePassword = true
+                } label: {
                     Text("Change pump password")
-                        .frame(maxWidth: .infinity)
                 }
                 .disabled(model.busy || model.actionBusy || model.settingsBusy)
                 .alert("Change the pump password?", isPresented: $askChangePassword) {
@@ -267,7 +268,10 @@ struct ApexPumpScreen: View {
                 } message: {
                     Text("The pump will get a new random Bluetooth password and the old one will stop working. The app stores the new password.")
                 }
-                if model.busy { ProgressView() }
+            }
+            Section(
+                header: Text("Danger zone")
+            ) {
                 Button(role: .destructive) { askRemove = true }
                 label: {
                     Text(String(
@@ -276,6 +280,7 @@ struct ApexPumpScreen: View {
                     ))
                     .frame(maxWidth: .infinity)
                 }
+                if model.busy { ProgressView() }
             }
         }
         .navigationTitle("Apex TruCare III")
