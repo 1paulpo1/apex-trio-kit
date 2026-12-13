@@ -17,8 +17,7 @@ public enum ApexPayload {
     public static func absoluteTbr(rate: Double, quarterHours: Int) -> [UInt8]? {
         guard rate.isFinite, rate >= 0, rate <= ApexProtocol.maximumTbrRate,
               quarterHours >= 0, quarterHours <= ApexProtocol.maximumTbrQuarterHours,
-              let steps = Rounding.nearest(rate / ApexProtocol.doseScale),
-              steps >= 0, steps <= ApexProtocol.maximumDoseSteps
+              let steps = Rounding.nearest(rate / ApexProtocol.doseScale)
         else { return nil }
         return [ApexProtocol.TbrPayload.modeAbsolute, UInt8(quarterHours)] + uint16(steps)
     }
@@ -28,7 +27,7 @@ public enum ApexPayload {
         var payload: [UInt8] = []
         payload.reserveCapacity(rates.count * 2)
         for rate in rates {
-            guard rate.isFinite, rate >= 0, rate <= ApexProtocol.maximumBolusUnits,
+            guard rate.isFinite, rate >= 0, rate <= ApexProtocol.maximumTbrRate,
                   let steps = Rounding.nearest(rate / ApexProtocol.doseScale),
                   steps >= 0, steps <= ApexProtocol.maximumDoseSteps
             else { return nil }

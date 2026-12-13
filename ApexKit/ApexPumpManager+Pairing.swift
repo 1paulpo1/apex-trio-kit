@@ -25,6 +25,14 @@ extension ApexPumpManager {
     /// `done` gets nil when the pump answered, else why it did not; it is called on the main queue
     /// (from `cancelPairing`, on the caller's queue), exactly once.
     func pair(address: String, serial: String, password: String, insulin: InsulinType?, done: @escaping (String?) -> Void) {
+        // A pairing already in progress settles first, through the cancel path: its `done` is
+        // answered once and its snapshot is rolled back, so the snapshot taken below is the
+        // settings as they were before that attempt, not its half-written values.
+        lock.lock()
+        let previousPairingActive = pairingSnapshot != nil
+        lock.unlock()
+        if previousPairingActive { cancelPairing() }
+
         lock.lock()
         let state = settings.state
         let snapshot = PairingSnapshot(

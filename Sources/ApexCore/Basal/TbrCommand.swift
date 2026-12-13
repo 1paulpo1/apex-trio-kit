@@ -84,7 +84,9 @@ public final class TbrCommand {
         )
         trace.event(.state, "tbr_sent", ["rate": rate, "minutes": wanted, "answer": "\(answer)"])
         if answer == .refused { return Outcome(failure: .refusedByPump) }
-        guard let card = statusShows({ $0.tbrActive && ApexProtocol.sameDose($0.tbrRate, rate) && $0.tbrDurationMinutes == wanted }) else {
+        guard let card = statusShows({
+            $0.tbrActive && ApexProtocol.sameDose($0.tbrRate, ApexProtocol.checkedOnStep(rate) ?? rate) && $0.tbrDurationMinutes == wanted
+        }) else {
             return notDone("the status does not show the temporary basal of \(rate) U/h for \(wanted) min", .tbrNotConfirmed)
         }
         let offsetMs = pumpClock.offsetMs(serial)

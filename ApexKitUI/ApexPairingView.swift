@@ -9,7 +9,13 @@ import SwiftUI
 final class ApexPairingModel: ObservableObject {
 
     @Published var serial = ""
-    @Published var password = ""
+    @Published var password = "" {
+        // An acknowledgement made for the no-password reading does not carry to a later one:
+        // coming back to 000000 after a real password asks for it again.
+        didSet {
+            if password != ApexBtPassword.none { acknowledgeNoPassword = false }
+        }
+    }
     @Published var acknowledgeNoPassword = false
     @Published var insulin: InsulinType?
     @Published var message = ""

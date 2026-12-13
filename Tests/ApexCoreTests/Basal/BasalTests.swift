@@ -98,6 +98,16 @@ final class BasalPeriodTests: XCTestCase {
         XCTAssertEqual(close.units / 0.025, 7.0, accuracy: 1e-9)
     }
 
+    func testAnUnroundableTotalRestartsThePeriodInsteadOfClosingAtZero() {
+        let start = BasalPeriod.Mark(atMs: tenOhFive, day: day(400, 20))
+        // The minimal input whose moved total has no whole number of pump steps: an infinite field.
+        let unroundable = ApexDailyRecord(
+            index: 0, bolusUnits: 40 * 0.025, basalUnits: .infinity, tbrUnits: 20 * 0.025,
+            dayClockSeconds: today
+        )
+        XCTAssertEqual(step(start, tenOhFive + 5 * minute, unroundable), .restart(why: "total_unroundable"))
+    }
+
     func testTheStoredLineOfTheDayRecordKindIsReadAsBefore() throws {
         let back = try XCTUnwrap(BasalPeriod.Mark.decode("\(tenOhFive);\(today);40;400;20"))
         XCTAssertEqual(back.atMs, tenOhFive)

@@ -40,6 +40,15 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertFalse(state.limitsKnown)
     }
 
+    func testASanitizedToZeroPairIsNotKnownLimits() {
+        var state = ApexManagerState()
+        state.limitsKnown = true
+        state.maxBolusUnits = 0
+        state.maxBasalRate = 2.5
+
+        XCTAssertFalse(ApexManagerSettings(state).limitsKnown)
+    }
+
     func testApplyLimitsNeedsTwoPositiveFiniteValues() {
         let settings = ApexManagerSettings(ApexManagerState())
 
@@ -158,7 +167,8 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertEqual(manager.waitingEvents.count, ApexManagerState.rowsKept)
         XCTAssertEqual(manager.waitingEvents.first?.raw, Data("50".utf8)) // the newest events are kept
         XCTAssertEqual(manager.waitingEvents.last?.raw, Data("\(total - 1)".utf8))
-        XCTAssertTrue(manager.log.lines.contains { $0.contains("pump events while no delegate was set") })
+        // One log line for the whole overflow episode, not one per trimmed append.
+        XCTAssertEqual(manager.log.lines.filter { $0.contains("pump events while no delegate was set") }.count, 1)
 
         let fake = RecordingPumpManagerDelegate()
         let flushed = expectation(description: "waiting events flushed")
@@ -170,6 +180,50 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertEqual(fake.receivedEvents.first?.raw, Data("50".utf8))
         XCTAssertEqual(fake.receivedEvents.last?.raw, Data("\(total - 1)".utf8))
         XCTAssertEqual(manager.waitingEvents.count, 0)
+
+        // The flush ended the episode: a second overflow with no delegate logs once again.
+        manager.pumpManagerDelegate = nil
+        let secondTotal = ApexManagerState.rowsKept + 10
+        for offset in 0..<secondTotal {
+            let index = total + offset
+            let event = NewPumpEvent(date: Date(timeIntervalSince1970: Double(index)), dose: nil, raw: Data("\(index)".utf8), title: "t", type: .bolus)
+            manager.rows.emit?([event])
+        }
+        XCTAssertEqual(manager.waitingEvents.count, ApexManagerState.rowsKept)
+        XCTAssertEqual(manager.waitingEvents.first?.raw, Data("\(total + 10)".utf8))
+        XCTAssertEqual(manager.log.lines.filter { $0.contains("pump events while no delegate was set") }.count, 2)
+    }
+
+    func testUncertaintyModelReadsDeliveryUncertaintyLiveFromTheStore() {
+        let serial = "24681357"
+        var state = ApexManagerState()
+        state.serialNumber = serial
+        let manager = ApexPumpManager(state: state, passwords: ApexMemoryPasswordStore())
+        // Start empty for this serial (and clear any forgetting of it from an earlier run).
+        manager.store.activatePump(serial)
+        manager.driver.pumpState.serialNumber = serial
+
+        let model = ApexUncertaintyModel(manager)
+        XCTAssertFalse(model.uncertain)
+
+        // An uncertain open action lands in the same store the driver reads: the model sees it
+        // on its next read, without being recreated.
+        let account = BolusAccount(manager.store, serial)
+        let (action, _) = account.commandAccepted(
+            acceptedAtMs: 1_700_000_000_000, units: 1.0, type: "NORMAL", uncertain: true
+        )
+        XCTAssertTrue(model.uncertain)
+
+        // Settled, as the reconciliation settles it by filling the cell: uncertain reads false again.
+        guard var cell = manager.store.cells(serial).first(where: { $0.id == action.id }) else {
+            XCTFail("the uncertain action's cell must be in the store")
+            return
+        }
+        cell.units = action.amount
+        manager.store.putCell(serial, cell)
+        XCTAssertFalse(model.uncertain)
+
+        manager.store.forgetPump(serial)
     }
 
     @MainActor

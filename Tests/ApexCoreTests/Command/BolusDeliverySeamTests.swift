@@ -91,6 +91,40 @@ final class BolusDeliverySeamTests: XCTestCase {
         XCTAssertEqual(time.uptimeMs(), 1_000_000, "the cancel is the pump's answer, not a sleep")
     }
 
+    func testACancelRefusedTwiceIsRetriedUntilAccepted() {
+        let time = TestTime()
+        let port = ScriptedCommandPort()
+        var cancelAttempts = 0
+        port.answerForOpcode = { opcode in
+            guard opcode == ApexProtocol.ControlOpcode.cancelBolus else { return .accepted }
+            cancelAttempts += 1
+            return cancelAttempts < 3 ? .refused : .accepted
+        }
+        let delivery = ApexBolusDelivery(
+            CollectingLog(), time, port,
+            timing: ApexBolusTiming(firstProgressWaitMs: 100, pollMs: 10)
+        )
+        port.onSendOpcode = { opcode in
+            if opcode == ApexProtocol.ControlOpcode.bolus { delivery.requestStop() }
+        }
+
+        let outcome = delivery.bolus(
+            units: 1.0, durationMs: 60_000,
+            onAccepted: { _ in }, onProgress: { _ in }, onHeartbeat: { _ in }
+        )
+
+        XCTAssertEqual(
+            port.commands.map { $0.opcode },
+            [
+                ApexProtocol.ControlOpcode.bolus, ApexProtocol.ControlOpcode.cancelBolus,
+                ApexProtocol.ControlOpcode.cancelBolus, ApexProtocol.ControlOpcode.cancelBolus,
+            ]
+        )
+        guard case let .delivered(delivered) = outcome else { return XCTFail("expected a delivered bolus") }
+        XCTAssertTrue(delivered.cancelled)
+        XCTAssertTrue(delivered.cancelPressed)
+    }
+
     func testAStopRequestBeforeTheBolusIsSentSendsNothing() {
         let time = TestTime()
         let port = ScriptedCommandPort()

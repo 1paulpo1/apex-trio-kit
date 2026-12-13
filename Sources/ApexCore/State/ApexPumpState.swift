@@ -162,7 +162,7 @@ public final class ApexPumpState {
     /// The pump takes no command: it is stopped, has an alarm, is locked, or the driver does not work with it.
     public var takesNoCommands: Bool { suspended || !activeAlarmCodes.isEmpty || locked || unsupported }
 
-    /// The pump's protocol is older than the driver works with, see `ApexVersion.supported`; false while the version is not known.
+    /// The pump's protocol is outside the supported protocols 4.10–4.12, see `ApexVersion.supported`; false while the version is not known.
     public var unsupported: Bool { version.map { !$0.supported } ?? false }
 
     public var tbrActive: Bool { statusCard?.tbrActive ?? false }

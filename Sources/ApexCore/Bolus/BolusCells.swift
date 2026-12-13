@@ -108,6 +108,9 @@ public final class BolusCells {
     public func take(_ answer: [Answered], offsetMs: Int, nowMs: Int) -> Added? {
         if readAtMs() == nil { return nil }
         let cells = journalCells()
+        // A lost journal position (no counter, or no first number) with records kept: nothing is
+        // laid over the copy until `restart` numbers the answer above the cells kept.
+        if !cells.isEmpty && (storedJournalFrom() == nil || storedTopSeq() == nil) { return nil }
         // The newest record given always has its cell: without it the base lost cells, and the records
         // above the ones left would be taken as new. The empty journal kept (see restart) has none to lose.
         if cells.last?.seq != topSeq() && journalFrom() <= topSeq() { return nil }
@@ -117,7 +120,7 @@ public final class BolusCells {
 
     /// Keep `answer` as the start of the journal read whole, see `WholeJournal`: its records are numbered anew above the cells.
     public func restart(_ answer: [Answered], offsetMs: Int, nowMs: Int) -> Added {
-        store.putState(serial, Self.fromKey, String(topSeq() + 1))
+        store.putState(serial, Self.fromKey, String(nextSeqBase + 1))
         return keep(answer, newCount: answer.count, past: true, offsetMs: offsetMs, nowMs: nowMs)
     }
 
@@ -140,9 +143,28 @@ public final class BolusCells {
         return Added(records: records, previousTopAtMs: previousTopAtMs, previousReadAtMs: previousReadAtMs)
     }
 
-    /// The count of records given so far: the number of the newest one.
+    /// The count of records given so far: the number of the newest one. A counter missing, unreadable
+    /// or regressed below the newest cell kept does not read lower than that cell: the cells kept give
+    /// the count then, so a parseable-but-regressed counter self-heals upward.
     public func topSeq() -> Int {
-        store.state(serial, Self.counterKey).flatMap { Int($0) } ?? 0
+        max(storedTopSeq() ?? 0, derivedTopSeq)
+    }
+
+    /// The count stored; nil before the first record, or when the stored value does not parse.
+    private func storedTopSeq() -> Int? {
+        store.state(serial, Self.counterKey).flatMap { Int($0) }
+    }
+
+    /// The newest number among the cells holding a record; 0 when they hold none.
+    private var derivedTopSeq: Int {
+        store.cells(serial).filter { $0.bytes != nil }.compactMap { $0.seq }.max() ?? 0
+    }
+
+    /// The number new records are numbered above: the higher of the stored count and the count
+    /// the cells give, so a restarted journal never renumbers into a cell kept, even when the
+    /// stored counter parses but regressed below the cells kept.
+    private var nextSeqBase: Int {
+        max(storedTopSeq() ?? 0, derivedTopSeq)
     }
 
     /// When the last answer was read; nil before the first.
@@ -190,9 +212,15 @@ public final class BolusCells {
         return keys
     }
 
-    /// The number of the first record of the journal the pump keeps now, see `restart`.
+    /// The number of the first record of the journal the pump keeps now, see `restart`. Missing or
+    /// unreadable reads as no first record given: every cell kept is of this journal then.
     private func journalFrom() -> Int {
-        store.state(serial, Self.fromKey).flatMap { Int($0) } ?? 0
+        storedJournalFrom() ?? 0
+    }
+
+    /// The first number stored; nil before the first answer read whole, or when it does not parse.
+    private func storedJournalFrom() -> Int? {
+        store.state(serial, Self.fromKey).flatMap { Int($0) }
     }
 
     /// The cells with a record of the journal the pump keeps now, oldest first.
@@ -270,7 +298,7 @@ public final class BolusCells {
             }
             byStampOffsets.reverse()
         }
-        var seq = topSeq()
+        var seq = nextSeqBase
         var entries: [JournalEntry] = []
         for (index, record) in newestFirst.reversed().enumerated() {
             seq += 1

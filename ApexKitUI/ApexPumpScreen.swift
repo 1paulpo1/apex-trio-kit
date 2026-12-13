@@ -33,6 +33,7 @@ final class ApexPumpScreenModel: ObservableObject {
     @Published var actionBusy = false
     @Published var actionName: String?
     @Published var actionError: String?
+    @Published var passwordNotice: String?
     @Published var settingsBusy = false
     @Published var settingsError: String?
 
@@ -200,9 +201,11 @@ final class ApexPumpScreenModel: ObservableObject {
     }
 
     /// Give the pump a new random Bluetooth password: the driver stores the new one, so it is never
-    /// shown. Success is the short message, failure the same through `actionError`.
+    /// shown. Success is reported through `passwordNotice` on the pump screen, failure through
+    /// `actionError`.
     func changePassword() {
         busy = true
+        passwordNotice = nil
         message = "Changing the pump password."
         pumpManager.changePumpPassword { [weak self] failure in
             DispatchQueue.main.async {
@@ -212,7 +215,12 @@ final class ApexPumpScreenModel: ObservableObject {
                     self.message = failure
                     self.actionError = failure
                 } else {
-                    self.message = "The pump has a new Bluetooth password."
+                    let notice = String(
+                        localized: "The pump has a new Bluetooth password. The app stores it.",
+                        comment: "Apex success notice after the pump Bluetooth password was changed"
+                    )
+                    self.passwordNotice = notice
+                    self.message = notice
                 }
                 self.read()
             }
@@ -254,20 +262,53 @@ struct ApexPumpScreen: View {
                 NavigationLink("Driver settings") { ApexPumpDriverView(model: model) }
             }
             Section(
-                header: Text("Danger zone")
+                header: Text(String(
+                    localized: "Security",
+                    comment: "Apex pump screen section header for pump security settings"
+                ))
             ) {
-                Button { askChangePassword = true } label: {
-                    Text("Change pump password")
-                        .frame(maxWidth: .infinity)
+                Button {
+                    askChangePassword = true
+                } label: {
+                    Text(String(
+                        localized: "Change pump password",
+                        comment: "Apex button that starts changing the pump Bluetooth password"
+                    ))
                 }
                 .disabled(model.busy || model.actionBusy || model.settingsBusy)
-                .alert("Change the pump password?", isPresented: $askChangePassword) {
-                    Button("Change password") { model.changePassword() }
-                    Button("Cancel", role: .cancel) {}
+                .alert(
+                    Text(String(
+                        localized: "Change the pump password?",
+                        comment: "Apex confirmation title before changing the pump password"
+                    )),
+                    isPresented: $askChangePassword
+                ) {
+                    Button(String(
+                        localized: "Change password",
+                        comment: "Apex confirmation button that changes the pump password"
+                    )) { model.changePassword() }
+                    Button(String(
+                        localized: "Cancel",
+                        comment: "Apex confirmation alert cancel button"
+                    ), role: .cancel) {}
                 } message: {
-                    Text("The pump will get a new random Bluetooth password and the old one will stop working. The app stores the new password.")
+                    Text(String(
+                        localized: "The pump will get a new random Bluetooth password and the old one will stop working. The app stores the new password.",
+                        comment: "Apex confirmation message before changing the pump password"
+                    ))
                 }
-                if model.busy { ProgressView() }
+                if let notice = model.passwordNotice {
+                    Text(notice)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section(
+                header: Text(String(
+                    localized: "Danger zone",
+                    comment: "Apex pump screen section header for destructive pump actions"
+                ))
+            ) {
                 Button(role: .destructive) { askRemove = true }
                 label: {
                     Text(String(
@@ -276,6 +317,7 @@ struct ApexPumpScreen: View {
                     ))
                     .frame(maxWidth: .infinity)
                 }
+                if model.busy { ProgressView() }
             }
         }
         .navigationTitle("Apex TruCare III")
@@ -323,7 +365,6 @@ struct ApexPumpScreen: View {
                 Text(reason)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .padding(.top, 4)
             }
 
             if model.settingsBusy {
@@ -495,32 +536,29 @@ struct ApexPumpScreen: View {
                         Text("Normal").tag(ApexSettings.alarmDurationNormal)
                         Text("Short").tag(ApexSettings.alarmDurationShort)
                     }
-                    Button {
-                        withAnimation {
-                            isLowReservoirPickerExpanded.toggle()
+                    HStack {
+                        Text("Low reservoir")
+                        Spacer()
+                        Button {
+                            withAnimation {
+                                isLowReservoirPickerExpanded.toggle()
+                            }
+                        } label: {
+                            HStack {
+                                Text("\(lowReservoirUnits) U")
+                                    .privacySensitive()
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.footnote)
+                                    .fontWeight(.medium)
+                            }
                         }
-                    } label: {
-                        HStack {
-                            Text("Low reservoir")
-                                .foregroundStyle(.primary)
-                            Spacer()
-
-                            Text("\(lowReservoirUnits) U")
-                                .foregroundStyle(.secondary)
-
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.footnote)
-                                .fontWeight(.medium)
-                                .foregroundStyle(.secondary)
-                        }
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-
                     if isLowReservoirPickerExpanded {
                         Picker("Low reservoir", selection: lowReservoirUnitsBinding) {
                             ForEach(ApexSettings.lowInsulinUnitsRange, id: \.self) { units in
-                                Text("\(units) U").tag(units)
+                                Text("\(units) U")
+                                    .privacySensitive()
+                                    .tag(units)
                             }
                         }
                         .pickerStyle(.wheel)
@@ -761,6 +799,7 @@ struct ApexLogView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
                     .textSelection(.enabled)
+                    .privacySensitive()
             }
         }
         .navigationTitle("Driver log")

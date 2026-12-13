@@ -1,0 +1,49 @@
+import XCTest
+@testable import ApexCore
+
+final class MemoryStoreCellIdTests: XCTestCase {
+
+    func testInitReconcilesNextCellIdAboveExistingCells() {
+        var contents = MemoryStore.Contents()
+        contents.nextCellId = 2
+        contents.cells["12345678"] = [BolusCell(id: 7, seq: 11)]
+        let store = MemoryStore(contents)
+
+        let stored = store.putCell("12345678", BolusCell(seq: 12))
+
+        XCTAssertEqual(stored.id, 8)
+        XCTAssertEqual(store.cells("12345678").map(\.id), [7, 8])
+    }
+
+    func testPutCellRefusesToOverwriteASequencedCellWithAnotherSeq() {
+        let store = MemoryStore()
+        _ = store.putCell("12345678", BolusCell(id: 4, seq: 11, units: 1.0))
+
+        _ = store.putCell("12345678", BolusCell(id: 4, seq: 12, units: 2.0))
+
+        XCTAssertNotNil(store.violation)
+        XCTAssertEqual(store.cells("12345678").first?.seq, 11)
+        XCTAssertEqual(store.cells("12345678").first?.units, 1.0)
+    }
+
+    func testPutCellRefusesToOverwriteASequencedCellWithNoSeq() {
+        let store = MemoryStore()
+        _ = store.putCell("12345678", BolusCell(id: 4, seq: 11, units: 1.0))
+
+        _ = store.putCell("12345678", BolusCell(id: 4, seq: nil, units: 2.0))
+
+        XCTAssertNotNil(store.violation)
+        XCTAssertEqual(store.cells("12345678").first?.seq, 11)
+        XCTAssertEqual(store.cells("12345678").first?.units, 1.0)
+    }
+
+    func testPutCellSameIdSameSeqStillUpdates() {
+        let store = MemoryStore()
+        _ = store.putCell("12345678", BolusCell(id: 4, seq: 11, units: 1.0))
+
+        _ = store.putCell("12345678", BolusCell(id: 4, seq: 11, units: 1.5))
+
+        XCTAssertNil(store.violation)
+        XCTAssertEqual(store.cells("12345678").first?.units, 1.5)
+    }
+}

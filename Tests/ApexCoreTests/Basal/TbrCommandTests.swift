@@ -85,6 +85,26 @@ final class TbrCommandTests: XCTestCase {
         XCTAssertEqual(history.started.count, 1)
     }
 
+    func testAHalfStepRateIsAcceptedAndConfirmedAtTheStepItRoundsTo() {
+        // 0.2125 U/h is exactly half a step off the pump's step (8.5 steps): the payload carries
+        // 9 steps, 0.225 U/h, and the confirmation must be against that rounded rate.
+        link.replyScript = [
+            .bytes(statusFrame()),
+            .bytes(acceptedAnswer),
+            .bytes(statusFrame(tbrActive: true, rate: 0.225, minutes: 30))
+        ]
+
+        let outcome = driver.tbrCommand.set(serial, rate: 0.2125, minutes: 30)
+
+        XCTAssertNil(outcome.failure)
+        XCTAssertEqual(outcome.rate, 0.225, accuracy: 1e-9)
+        XCTAssertEqual(outcome.durationMinutes, 30)
+        XCTAssertEqual(history.started.count, 1)
+        if let started = history.started.first {
+            XCTAssertEqual(started.rate, 0.225, accuracy: 1e-9)
+        }
+    }
+
     func testARefusedTemporaryBasalWritesNoRow() {
         link.replyScript = [.bytes(statusFrame()), .bytes(refusedAnswer)]
 

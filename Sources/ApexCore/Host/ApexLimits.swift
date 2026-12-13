@@ -94,12 +94,16 @@ public final class ApexLimits {
     /// The app knows both limits and they fit the pump: the only state in which anything is written.
     /// A value below the pump's half step rounds to zero, and a finite value above the protocol
     /// maximum fits no step at all, so both are refused here too.
-    private var limitsAreKnown: Bool {
-        let bolus = preferences.maxBolusUnits
-        let basal = preferences.maxBasalRate
-        return preferences.limitsKnown &&
+    public static func limitsAreKnown(bolus: Double, basal: Double, known: Bool) -> Bool {
+        known &&
             bolus.isFinite && bolus >= ApexProtocol.halfStep && bolus <= ApexProtocol.maximumBolusUnits &&
             basal.isFinite && basal >= ApexProtocol.halfStep && basal <= ApexProtocol.maximumBolusUnits
+    }
+
+    private var limitsAreKnown: Bool {
+        Self.limitsAreKnown(
+            bolus: preferences.maxBolusUnits, basal: preferences.maxBasalRate, known: preferences.limitsKnown
+        )
     }
 }
 

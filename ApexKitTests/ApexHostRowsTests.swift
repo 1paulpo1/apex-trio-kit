@@ -60,4 +60,43 @@ final class ApexHostRowsTests: XCTestCase {
         let dose = try earlyRow(slow: false)
         XCTAssertEqual(dose.endDate.timeIntervalSince(dose.startDate), 19.8, accuracy: 0.001)
     }
+
+    func testTheEarlyRowUsesTheSlowDurationWhenTheSlowFlagWasNeverSet() throws {
+        let rows = rows()
+        var events: [NewPumpEvent] = []
+        rows.emit = { events.append(contentsOf: $0) }
+        rows.carry(
+            .earlyBolus(HostWrite.EarlyBolus(tempId: 1, timestampMs: 0, amountUnits: 1.0, type: "NORMAL")),
+            serial: "12345678"
+        )
+        let dose = try XCTUnwrap(events.first?.dose)
+        XCTAssertEqual(dose.endDate.timeIntervalSince(dose.startDate), 100.2, accuracy: 0.001)
+    }
+
+    private func finalRow(slow: Bool) throws -> DoseEntry {
+        let rows = rows()
+        var events: [NewPumpEvent] = []
+        rows.emit = { events.append(contentsOf: $0) }
+        rows.bolusIsSlow = { slow }
+        rows.carry(
+            .bolus(HostWrite.Bolus(pumpId: 9, timestampMs: 0, amountUnits: 1.0, type: "NORMAL")),
+            serial: "12345678"
+        )
+        return try XCTUnwrap(events.first?.dose)
+    }
+
+    func testTheFinalRowUsesTheSlowDurationWhenTheSourceSaysSlow() throws {
+        let dose = try finalRow(slow: true)
+        XCTAssertEqual(dose.endDate.timeIntervalSince(dose.startDate), 100.2, accuracy: 0.001)
+    }
+
+    func testTheFinalRowUsesTheFastDurationWhenTheSourceSaysFast() throws {
+        let dose = try finalRow(slow: false)
+        XCTAssertEqual(dose.endDate.timeIntervalSince(dose.startDate), 19.8, accuracy: 0.001)
+    }
+
+    func testAFreshManagerRowDefaultsToTheSlowSpeed() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        XCTAssertTrue(manager.rows.bolusIsSlow())
+    }
 }

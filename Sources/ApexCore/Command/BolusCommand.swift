@@ -130,6 +130,9 @@ public final class BolusCommand {
         if case let .uncertain(delivered) = outcome {
             guard let order = action else {
                 log.error("Apex: the pump may hold a bolus of \(units) U, but its action was not opened")
+                // Defensive: an uncertain outcome is only returned after `onUncertain` opened the
+                // action, so this branch is unreachable today; a noted heartbeat is still answered.
+                if let noted = heartbeatDuringBolus ?? delivery.takeNotedHeartbeat() { heartbeatTick.run(heartbeatAtMs: noted) }
                 return Result(
                     success: false, enacted: false, deliveredUnits: delivered.reportedUnits, failure: .deliveryUncertain,
                     uncertain: true, cancelPressed: delivered.cancelPressed, cancelAccepted: delivered.cancelled,

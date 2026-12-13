@@ -7,6 +7,10 @@ public final class MemoryStore: ApexStore {
     /// Everything the store keeps, as one value: a copy of it is the store at one moment.
     public struct Contents: Equatable, Codable {
 
+        /// The schema this contents was written with; a build reads only what it knows.
+        static let currentVersion = 1
+
+        public var version = 1
         public var snapshots: [String: [String: Snapshot]] = [:]
         public var cells: [String: [BolusCell]] = [:]
         public var nextCellId = 1
@@ -15,6 +19,30 @@ public final class MemoryStore: ApexStore {
         public var states: [String: [String: String]] = [:]
 
         public init() {}
+
+        private enum CodingKeys: String, CodingKey {
+            case version, snapshots, cells, nextCellId, clocks, clockLogs, states
+        }
+
+        /// Contents saved before `version` existed read as version 1, and a field saved with a
+        /// field missing reads it with the default fresh contents has. Contents written by any
+        /// other version — newer, or zero/negative — are refused: this build reads only what it knows.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+            guard version == Self.currentVersion else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .version, in: c,
+                    debugDescription: "contents version \(version) is not \(Self.currentVersion)"
+                )
+            }
+            snapshots = try c.decodeIfPresent([String: [String: Snapshot]].self, forKey: .snapshots) ?? [:]
+            cells = try c.decodeIfPresent([String: [BolusCell]].self, forKey: .cells) ?? [:]
+            nextCellId = try c.decodeIfPresent(Int.self, forKey: .nextCellId) ?? 1
+            clocks = try c.decodeIfPresent([String: ClockOffset].self, forKey: .clocks) ?? [:]
+            clockLogs = try c.decodeIfPresent([String: [ClockLogEntry]].self, forKey: .clockLogs) ?? [:]
+            states = try c.decodeIfPresent([String: [String: String]].self, forKey: .states) ?? [:]
+        }
     }
 
     private let lock = NSRecursiveLock()
@@ -40,6 +68,10 @@ public final class MemoryStore: ApexStore {
 
     public init(_ contents: Contents = Contents()) {
         self.contents = contents
+        // A contents kept with a lagging counter would hand out an id a kept cell already has:
+        // never issue an id at or below the highest one kept.
+        let highest = self.contents.cells.values.flatMap { $0 }.map(\.id).max() ?? 0
+        self.contents.nextCellId = max(self.contents.nextCellId, highest + 1)
     }
 
     /// What the store holds now.
@@ -61,6 +93,7 @@ public final class MemoryStore: ApexStore {
         lock.lock()
         defer { lock.unlock() }
         let kept = contents
+        let forgottenBefore = forgotten
         let brokenBefore = broken
         broken = nil
         depth += 1
@@ -69,6 +102,7 @@ public final class MemoryStore: ApexStore {
             let result = try block()
             if let fault = broken {
                 contents = kept
+                forgotten = forgottenBefore
                 broken = brokenBefore
                 throw fault
             }
@@ -78,6 +112,7 @@ public final class MemoryStore: ApexStore {
             return result
         } catch {
             contents = kept
+            forgotten = forgottenBefore
             broken = brokenBefore
             throw error
         }
@@ -126,6 +161,14 @@ public final class MemoryStore: ApexStore {
         // One cell per record number: a second one is an error of the driver, and nothing of it is kept.
         if let seq = stored.seq, list.contains(where: { $0.seq == seq && $0.id != stored.id }) {
             broken = CodeFaultError("two cells for record \(seq)")
+            return stored
+        }
+        // A sequenced cell is only ever updated by its own record's follow-ups, which carry the
+        // seq: putting a different (or no) seq under its id would silently replace its record.
+        if let existing = list.first(where: { $0.id == stored.id }),
+           let existingSeq = existing.seq,
+           stored.seq != existing.seq {
+            broken = CodeFaultError("cell \(stored.id) would overwrite record \(existingSeq) with \(String(describing: stored.seq))")
             return stored
         }
         if cell.id == 0 { contents.nextCellId += 1 }

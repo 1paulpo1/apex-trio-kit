@@ -169,18 +169,23 @@ struct ApexManagerState: Codable, Equatable {
     }
 
     var rawState: [String: Any] {
-        let safe = sanitizedForStorage()
         do {
-            let data = try JSONEncoder().encode(safe)
-            guard let text = String(data: data, encoding: .utf8) else {
-                apexStateLogger.error("Apex: the manager state encoded to non-UTF-8 data")
-                return ["state": #"{"schemaVersion":1}"#]
-            }
-            return ["state": text]
+            return ["state": try encodedForStorage()]
         } catch {
             apexStateLogger.error("Apex: the manager state did not encode, \(error.localizedDescription)")
             return ["state": #"{"schemaVersion":1}"#]
         }
+    }
+
+    /// The sanitized state as the JSON string the app keeps; throws when it cannot be encoded.
+    func encodedForStorage() throws -> String {
+        let data = try JSONEncoder().encode(sanitizedForStorage())
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw EncodingError.invalidValue(
+                data, EncodingError.Context(codingPath: [], debugDescription: "state encoded to non-UTF-8 data")
+            )
+        }
+        return text
     }
 
     /// The state with every non-finite value replaced by zero, so that JSON encoding cannot fail and
@@ -214,6 +219,15 @@ final class ApexManagerSettings: ApexPreferences {
     private var value: ApexManagerState
     private let passwords: ApexPasswordStore
     var onChange: (() -> Void)?
+
+    /// The last state JSON that encoded successfully, handed back when an encode fails so that a
+    /// corrupt value cannot make the app keep only the schema stub and lose the paired pump.
+    private var lastGoodStateJSON: String?
+
+    /// How a state is encoded for storage: the real encoder by default. Tests replace it to force
+    /// a failure, because every double in the state is already sanitized and no value can make
+    /// the real encoder throw. Internal only; never part of a public surface.
+    var stateEncoder: (ApexManagerState) throws -> String = { try $0.encodedForStorage() }
 
     init(_ state: ApexManagerState, passwords: ApexPasswordStore = ApexKeychainPasswordStore()) {
         self.passwords = passwords
@@ -251,6 +265,38 @@ final class ApexManagerSettings: ApexPreferences {
         return value
     }
 
+    /// The current state as the app keeps it: encoded fresh, and the last good blob when that
+    /// encode fails (the schema stub only before the first success).
+    var rawState: [String: Any] {
+        lock.lock()
+        let snapshot = value
+        lock.unlock()
+        do {
+            let json = try encodeStateForStorage(snapshot)
+            lock.lock()
+            // The state may have moved on while encoding outside the lock: only a blob that is
+            // still the current state's becomes the last good one a later failure falls back to.
+            if value == snapshot { lastGoodStateJSON = json }
+            lock.unlock()
+            return ["state": json]
+        } catch {
+            apexStateLogger.error("Apex: the manager state did not encode, \(error.localizedDescription)")
+            lock.lock()
+            let lastGood = lastGoodStateJSON
+            lock.unlock()
+            return ["state": lastGood ?? #"{"schemaVersion":1}"#]
+        }
+    }
+
+    /// Encode one state for storage through `stateEncoder`, captured under `lock` so the closure
+    /// a caller relies on is the one in place when the encode starts.
+    func encodeStateForStorage(_ state: ApexManagerState) throws -> String {
+        lock.lock()
+        let encoder = stateEncoder
+        lock.unlock()
+        return try encoder(state)
+    }
+
     /// Change the state and tell that it changed.
     func update(_ change: (inout ApexManagerState) -> Void) {
         lock.lock()
@@ -273,21 +319,18 @@ final class ApexManagerSettings: ApexPreferences {
     /// but whose sanitized pair is zero is not known, and neither is a positive value below the pump's
     /// half step, which would round to a zero limit on the wire.
     var limitsKnown: Bool {
-        state.limitsKnown &&
-            state.maxBolusUnits.isFinite && state.maxBolusUnits >= ApexProtocol.halfStep &&
-            state.maxBolusUnits <= ApexProtocol.maximumBolusUnits &&
-            state.maxBasalRate.isFinite && state.maxBasalRate >= ApexProtocol.halfStep &&
-            state.maxBasalRate <= ApexProtocol.maximumBolusUnits
+        let current = state
+        return ApexLimits.limitsAreKnown(
+            bolus: current.maxBolusUnits, basal: current.maxBasalRate, known: current.limitsKnown
+        )
     }
 
     /// Keep a pair of limits that the pump can carry; a nil or invalid value leaves the stored pair
     /// alone, and a known pair stays known.
     @discardableResult
     func applyLimits(maxBolusUnits: Double?, maxBasalRate: Double?) -> Bool {
-        guard let bolus = maxBolusUnits, bolus.isFinite, bolus >= ApexProtocol.halfStep,
-              bolus <= ApexProtocol.maximumBolusUnits,
-              let basal = maxBasalRate, basal.isFinite, basal >= ApexProtocol.halfStep,
-              basal <= ApexProtocol.maximumBolusUnits
+        guard let bolus = maxBolusUnits, let basal = maxBasalRate,
+              ApexLimits.limitsAreKnown(bolus: bolus, basal: basal, known: true)
         else { return limitsKnown }
         update { state in
             state.maxBolusUnits = bolus

@@ -83,7 +83,7 @@ public enum ApexAlert: String, CaseIterable {
     case codeFault
     /// The link could not be set up, or the pump could not be started with.
     case startFailed
-    /// The pump's protocol is older than the driver works with.
+    /// The pump's protocol is outside the supported protocols 4.10–4.12.
     case unsupportedPump
     /// The pump's own limits are below the limits of the host app.
     case limitsBelowHost

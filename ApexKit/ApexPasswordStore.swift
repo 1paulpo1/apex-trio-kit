@@ -69,12 +69,14 @@ final class ApexMemoryPasswordStore: ApexPasswordStore {
     private var values: [Key: String] = [:]
 
     func password(forSerial serial: String, alternate: Bool) -> String? {
+        guard !serial.isEmpty else { return nil }
         lock.lock()
         defer { lock.unlock() }
         return values[Key(serial: serial, alternate: alternate)]
     }
 
     func setPassword(_ password: String, forSerial serial: String, alternate: Bool) -> Bool {
+        guard !serial.isEmpty else { return false }
         lock.lock()
         defer { lock.unlock() }
         let key = Key(serial: serial, alternate: alternate)
@@ -87,6 +89,7 @@ final class ApexMemoryPasswordStore: ApexPasswordStore {
     }
 
     func deletePasswords(forSerial serial: String) {
+        guard !serial.isEmpty else { return }
         lock.lock()
         defer { lock.unlock() }
         values.removeValue(forKey: Key(serial: serial, alternate: false))
