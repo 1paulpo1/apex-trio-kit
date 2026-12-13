@@ -140,13 +140,12 @@ public final class ApexTrace {
     private static let posixLocale = Locale(identifier: "en_US_POSIX")
 
     static func clean(_ value: Any?) -> String {
-        let text: String
-        switch value {
-        case nil: text = "-"
-        case let flag as Bool: text = flag ? "1" : "0"
+        let text = switch value {
+        case nil: "-"
+        case let flag as Bool: flag ? "1" : "0"
         // Doses and rates to three decimals, always with a dot so the report needs no locale.
-        case let number as Double: text = String(format: "%.3f", locale: Self.posixLocale, number)
-        case let some?: text = "\(some)"
+        case let number as Double: String(format: "%.3f", locale: Self.posixLocale, number)
+        case let some?: "\(some)"
         }
         if text.isEmpty { return "-" }
         var cleaned = String.UnicodeScalarView()

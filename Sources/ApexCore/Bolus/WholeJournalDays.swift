@@ -108,14 +108,14 @@ final class WholeJournalDays {
             guard let earlyMs = line.earlyMiddleMs, let earlyFromMs = line.earlyFromMs else { continue }
             let late = rest(dayOf(line.middleMs))
             let early = rest(dayOf(earlyMs))
-            let pick: Bool
-            if let late, late >= ApexProtocol.halfStep {
-                pick = false
-            } else if let early, early >= ApexProtocol.halfStep {
-                pick = true
-            } else {
-                pick = late != nil
-            }
+            let pick =
+                if let late, late >= ApexProtocol.halfStep {
+                    false
+                } else if let early, early >= ApexProtocol.halfStep {
+                    true
+                } else {
+                    late != nil
+                }
             if pick {
                 line.windowFromMs = earlyFromMs
                 line.middleMs = earlyMs

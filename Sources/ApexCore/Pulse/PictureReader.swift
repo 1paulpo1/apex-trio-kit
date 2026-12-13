@@ -93,9 +93,9 @@ public final class PictureReader {
 
         public var reason: String {
             switch self {
-            case .start: return "the first reconciliation since the app started"
-            case .clock: return "the clock is written after this heartbeat, everything before it is read"
-            case .again: return "the last reconciliation broke on an error of the code, everything is read again"
+            case .start: "the first reconciliation since the app started"
+            case .clock: "the clock is written after this heartbeat, everything before it is read"
+            case .again: "the last reconciliation broke on an error of the code, everything is read again"
             }
         }
     }
@@ -126,17 +126,21 @@ public final class PictureReader {
             }
         }
         let delivered = Delivered(days: days.answer.entries.map { $0.record }, broken: days.repeatedBroken)
-        let tbrGate: TbrGate.Decision
-        if serial.isEmpty {
-            tbrGate = TbrGate.Decision(false, "no pump known yet")
-        } else if let readAll {
-            tbrGate = TbrGate.Decision(true, readAll.reason)
-        } else if basalPeriod.closesAt(serial, heartbeatAtMs: heartbeatAtMs, now: delivered) {
-            tbrGate = TbrGate.Decision(false, "the exact basal record closes its period at this heartbeat: the statistics are the row")
-        } else {
-            let moved = days.answer.entries.first.flatMap { StatisticsDays(store, serial).movedSinceKept($0.record, atMs: status.readAtMs) }
-            tbrGate = TbrGate.decide(last: TbrReconciliation.lastOf(store, serial)?.status, now: status.status, days: moved)
-        }
+        let tbrGate: TbrGate.Decision =
+            if serial.isEmpty {
+                TbrGate.Decision(false, "no pump known yet")
+            } else if let readAll {
+                TbrGate.Decision(true, readAll.reason)
+            } else if basalPeriod.closesAt(serial, heartbeatAtMs: heartbeatAtMs, now: delivered) {
+                TbrGate.Decision(false, "the exact basal record closes its period at this heartbeat: the statistics are the row")
+            } else {
+                TbrGate.decide(
+                    last: TbrReconciliation.lastOf(store, serial)?.status, now: status.status,
+                    days: days.answer.entries.first.flatMap {
+                        StatisticsDays(store, serial).movedSinceKept($0.record, atMs: status.readAtMs)
+                    }
+                )
+            }
         log.info("Apex: last finished temporary basal \(tbrGate.read ? "read" : "not read"), \(tbrGate.reason)")
         trace.event(.state, "tbr_gate", ["read": tbrGate.read, "reason": tbrGate.reason])
         var tbr: TbrFacts?

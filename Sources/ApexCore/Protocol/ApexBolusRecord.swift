@@ -106,14 +106,14 @@ public struct ApexBolusRecord: Equatable, Hashable {
 
     /// `raw` rounded up to the step the pump gives a dose of that size in.
     public static func roundedUpToStep(_ raw: Int) -> Int {
-        let step: Int
-        if raw < oneUnitRaw {
-            step = 1
-        } else if raw <= fifteenUnitsRaw {
-            step = 2
-        } else {
-            step = 4
-        }
+        let step =
+            if raw < oneUnitRaw {
+                1
+            } else if raw <= fifteenUnitsRaw {
+                2
+            } else {
+                4
+            }
         return (raw + step - 1) / step * step
     }
 

@@ -73,14 +73,14 @@ public final class RunningBolus {
     }
 
     private func told(_ why: String, _ values: [Double], _ pause: Int, _ noBasal: Bool, runs: Bool, unanswered: Bool = false) {
-        let verdict: String
-        if unanswered {
-            verdict = "a read was not answered, taken as a bolus that runs"
-        } else if runs {
-            verdict = "a bolus runs, no reconciliation at this heartbeat"
-        } else {
-            verdict = "no bolus runs"
-        }
+        let verdict =
+            if unanswered {
+                "a read was not answered, taken as a bolus that runs"
+            } else if runs {
+                "a bolus runs, no reconciliation at this heartbeat"
+            } else {
+                "no bolus runs"
+            }
         log.info("Apex: \(why): the pump's count \(Double(pause) / 1000.0) s apart: \(values) U\(noBasal ? ", no basal under a temporary basal of 0" : ""); \(verdict)")
         trace.event(.state, "bolus_runs_check", [
             "why": why, "values": values.map { "\($0)" }.joined(separator: " "), "pause": pause,

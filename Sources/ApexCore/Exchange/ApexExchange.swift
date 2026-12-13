@@ -229,22 +229,22 @@ public final class ApexExchange: ApexLinkListener {
             waitLock.lock()
             let answer = pendingAnswer
             waitLock.unlock()
-            let outcome: Ask
-            if linkLost {
-                outcome = .linkLost
-            } else if answered && answer == nil && burstOf == nil {
-                // A command acknowledged under the heartbeat has no frame: it is answered all the same.
-                // A read whose answer the heartbeat lay over has none: it is a swallowed answer, asked again.
-                outcome = read ? .underHeartbeat : .answered
-            } else if answered && (burstOf != nil || answer.map(valid) == true) {
-                outcome = .answered
-            } else if answered {
-                outcome = .unsound
-            } else if answerBroken {
-                outcome = .broken
-            } else {
-                outcome = .silent
-            }
+            let outcome: Ask =
+                if linkLost {
+                    .linkLost
+                } else if answered && answer == nil && burstOf == nil {
+                    // A command acknowledged under the heartbeat has no frame: it is answered all the same.
+                    // A read whose answer the heartbeat lay over has none: it is a swallowed answer, asked again.
+                    read ? .underHeartbeat : .answered
+                } else if answered && (burstOf != nil || answer.map(valid) == true) {
+                    .answered
+                } else if answered {
+                    .unsound
+                } else if answerBroken {
+                    .broken
+                } else {
+                    .silent
+                }
             if outcome == .answered {
                 pumpDown.noteReachability(reached: true, why: outcome.word)
                 finished(what, ok: true, outcome: outcome.word, queuedAt: queuedAt, startedAt: startedAt)
@@ -278,23 +278,23 @@ public final class ApexExchange: ApexLinkListener {
 
         var word: String {
             switch self {
-            case .answered: return "ok"
-            case .silent: return "no_answer"
-            case .broken: return "broken_answer"
-            case .unsound: return "unsound_answer"
-            case .underHeartbeat: return "answer_under_heartbeat"
-            case .linkLost: return "link_lost"
+            case .answered: "ok"
+            case .silent: "no_answer"
+            case .broken: "broken_answer"
+            case .unsound: "unsound_answer"
+            case .underHeartbeat: "answer_under_heartbeat"
+            case .linkLost: "link_lost"
             }
         }
 
         var text: String {
             switch self {
-            case .answered: return "an answer to"
-            case .silent: return "no answer to"
-            case .broken: return "the answer failed its CRC, to"
-            case .unsound: return "the answer could not be read, to"
-            case .underHeartbeat: return "the heartbeat lay over the answer to"
-            case .linkLost: return "the link was lost, waiting for"
+            case .answered: "an answer to"
+            case .silent: "no answer to"
+            case .broken: "the answer failed its CRC, to"
+            case .unsound: "the answer could not be read, to"
+            case .underHeartbeat: "the heartbeat lay over the answer to"
+            case .linkLost: "the link was lost, waiting for"
             }
         }
     }
@@ -604,12 +604,11 @@ public final class ApexExchange: ApexLinkListener {
     /// identity, so this counts rather than filters. Bolus progress frames come unasked and do not count.
     /// Called with `waitLock` held.
     private func noteIfForeign(_ frame: ApexResponseFrame) {
-        let isReply: Bool
-        switch frame.frameId {
-        case ApexProtocol.modeHistory: isReply = true
+        let isReply = switch frame.frameId {
+        case ApexProtocol.modeHistory: true
         case ApexProtocol.modeControl:
-            isReply = frame.objectType == ApexProtocol.ObjectType.ack || frame.objectType == ApexProtocol.ObjectType.rejected
-        default: isReply = false
+            frame.objectType == ApexProtocol.ObjectType.ack || frame.objectType == ApexProtocol.ObjectType.rejected
+        default: false
         }
         if !isReply { return }
         trace.countForeign()
