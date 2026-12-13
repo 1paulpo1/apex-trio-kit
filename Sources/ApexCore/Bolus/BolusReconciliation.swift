@@ -160,48 +160,50 @@ public final class BolusReconciliation {
         }
         journal.countSeen(count)
         let keys = journal.keys()
-        func suspicion(_ record: JournalEntry) -> FaultyCell.Suspicion {
-            guard let bolus = ApexBolusRecord.decode(record.frame) else { return .faulty }
-            return FaultyCell.suspicion(bolus, atMs: record.atMs, belowMs: added.previousTopAtMs, reservoir: reservoir, nowMs: nowMs)
+        // Each record decoded once, with its suspicion: a record that does not decode stays, faulty, for
+        // our bolus to take; the foreign rows below skip it. Sorting and the sums read this, not the frames.
+        let decoded: [(record: JournalEntry, bolus: ApexBolusRecord?, suspicion: FaultyCell.Suspicion)] = added.records.map { record in
+            let bolus = ApexBolusRecord.decode(record.frame)
+            let suspicion = bolus.map {
+                FaultyCell.suspicion($0, atMs: record.atMs, belowMs: added.previousTopAtMs, reservoir: reservoir, nowMs: nowMs)
+            } ?? .faulty
+            return (record, bolus, suspicion)
         }
         // Pairing takes the paired boluses out of the list: what stays has no record of its own.
         var open = account.openActions()
         let pairs = account.pair(added.records, open: &open)
         var rows: [Row] = []
-        for (record, action) in zip(added.records, pairs) {
-            guard let action, let bolus = ApexBolusRecord.decode(record.frame) else { continue }
+        for (entry, action) in zip(decoded, pairs) {
+            guard let action, let bolus = entry.bolus else { continue }
             // A bolus whose end we did not see whole, cancelled or with its frames lost, is not sure: its record may take the difference.
             let sure = action.completed && !action.cancelPressed
             rows.append(Row(
-                account.row(bolus, action, key: keys[record.seq], notBeforeMs: notBeforeMs()), sure ? .never : .oursUnsure,
-                ceiling: action.amount, .sound, seq: record.seq, faulty: false, actionId: action.id
+                account.row(bolus, action, key: keys[entry.record.seq], notBeforeMs: notBeforeMs()), sure ? .never : .oursUnsure,
+                ceiling: action.amount, .sound, seq: entry.record.seq, faulty: false, actionId: action.id
             ))
         }
-        let left = added.records.indices.filter { pairs[$0] == nil }.map { added.records[$0] }.sorted {
-            let first = suspicion($0)
-            let second = suspicion($1)
-            return first != second ? first > second : $0.seq < $1.seq
+        let left = decoded.indices.filter { pairs[$0] == nil }.map { decoded[$0] }.sorted {
+            $0.suspicion != $1.suspicion ? $0.suspicion > $1.suspicion : $0.record.seq < $1.record.seq
         }
         // Sound records that sum to the move are what the pump did: our bolus with no pair takes none of them.
         // When they do not sum, one of them is a faulty cell: our bolus may take it, the most faulty first.
-        let soundUnits = rows.reduce(0.0) { $0 + $1.units } + left.filter { suspicion($0) == .sound }
-            .reduce(0.0) { $0 + (ApexBolusRecord.decode($1.frame)?.totalDeliveredUnits ?? 0.0) }
+        let soundUnits = rows.reduce(0.0) { $0 + $1.units } + left.filter { $0.suspicion == .sound }
+            .reduce(0.0) { $0 + ($1.bolus?.totalDeliveredUnits ?? 0.0) }
         let soundSum = moved.map { abs(ApexProtocol.signedOnStep($0 - soundUnits)) < ApexProtocol.halfStep } ?? false
-        let faulty = soundSum ? left.filter { suspicion($0) != .sound } : left
+        let faulty = soundSum ? left.filter { $0.suspicion != .sound } : left
         for (index, action) in open.enumerated() {
-            let record = index < faulty.count ? faulty[index] : nil
-            rows.append(ourRow(action, record, record.map { suspicion($0) } ?? .sound, keys, account))
+            let entry = index < faulty.count ? faulty[index] : nil
+            rows.append(ourRow(action, entry?.record, entry?.suspicion ?? .sound, keys, account))
         }
-        let taken = Set(faulty.prefix(open.count).map { $0.seq })
-        for record in left where !taken.contains(record.seq) {
-            guard let bolus = ApexBolusRecord.decode(record.frame) else { continue }
-            let suspect = suspicion(record)
-            var row = account.foreignRow(record, bolus, key: keys[record.seq], notBeforeMs: notBeforeMs())
-            if suspect != .sound {
+        let taken = Set(faulty.prefix(open.count).map { $0.record.seq })
+        for entry in left where !taken.contains(entry.record.seq) {
+            guard let bolus = entry.bolus else { continue }
+            var row = account.foreignRow(entry.record, bolus, key: keys[entry.record.seq], notBeforeMs: notBeforeMs())
+            if entry.suspicion != .sound {
                 row.amountUnits = 0.0
-                rows.append(Row(row, .foreignFaulty, ceiling: FaultyCell.noCeiling, suspect, seq: record.seq, faulty: true))
+                rows.append(Row(row, .foreignFaulty, ceiling: FaultyCell.noCeiling, entry.suspicion, seq: entry.record.seq, faulty: true))
             } else {
-                rows.append(Row(row, .never, ceiling: FaultyCell.noCeiling, suspect, seq: record.seq, faulty: false))
+                rows.append(Row(row, .never, ceiling: FaultyCell.noCeiling, entry.suspicion, seq: entry.record.seq, faulty: false))
             }
         }
         var unplaced = 0.0
@@ -294,11 +296,36 @@ public final class BolusReconciliation {
         for row in rows where !row.faulty {
             if let seq = row.seq { known.append((seq, row.row.timestampMs)) }
         }
+        // The rows are not in number order: by number, the latest moment below each place and the
+        // earliest above it are read off once, instead of scanning the known rows per faulty row.
+        known.sort { $0.seq < $1.seq }
+        var belowMax: [Int] = []
+        belowMax.reserveCapacity(known.count)
+        var latest: Int?
+        for place in known {
+            latest = max(latest ?? place.atMs, place.atMs)
+            belowMax.append(latest ?? place.atMs)
+        }
+        var aboveMin: [Int] = Array(repeating: 0, count: known.count)
+        var earliest: Int?
+        for index in known.indices.reversed() {
+            earliest = min(earliest ?? known[index].atMs, known[index].atMs)
+            aboveMin[index] = earliest ?? known[index].atMs
+        }
         let lastReadMs = added.previousReadAtMs ?? endMs
-        for row in rows where row.priority == .foreignFaulty {
+        // In number order the two places only move forward: each settles by the prefix and suffix
+        // already read off, with the last read and the end of the window as its outer bounds.
+        let faultyRows = rows
+            .filter { $0.priority == .foreignFaulty && $0.seq != nil }
+            .sorted { ($0.seq ?? Int.max) < ($1.seq ?? Int.max) }
+        var below = 0
+        var above = 0
+        for row in faultyRows {
             guard let seq = row.seq else { continue }
-            let fromMs = (known.filter { $0.seq < seq }.map { $0.atMs } + [lastReadMs]).max() ?? lastReadMs
-            let toMs = (known.filter { $0.seq > seq }.map { $0.atMs } + [endMs]).min() ?? endMs
+            while below < known.count && known[below].seq < seq { below += 1 }
+            while above < known.count && known[above].seq <= seq { above += 1 }
+            let fromMs = max(below > 0 ? belowMax[below - 1] : lastReadMs, lastReadMs)
+            let toMs = min(above < known.count ? aboveMin[above] : endMs, endMs)
             row.row.timestampMs = max(notBeforeMs(), FaultyCell.middle(fromMs: fromMs, toMs: toMs))
         }
     }

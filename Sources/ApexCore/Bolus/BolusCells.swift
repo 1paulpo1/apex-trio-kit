@@ -245,10 +245,18 @@ public final class BolusCells {
     /// The reconciliation filled the cells: each `Filled` goes to its cell. A record that is the record of
     /// our bolus moves into our bolus's cell, and its own cell goes.
     public func settled(_ filled: [Filled]) {
+        // Index the cells as they stand at entry, once: the fills write cells as they go, and a later
+        // fill still finds the cell it named as it stood then, first match winning as before.
         let cells = store.cells(serial)
+        var bySeq: [Int: Int] = [:]
+        var byId: [Int: Int] = [:]
+        for (index, cell) in cells.enumerated() {
+            if let seq = cell.seq, bySeq[seq] == nil { bySeq[seq] = index }
+            if byId[cell.id] == nil { byId[cell.id] = index }
+        }
         for fill in filled {
-            let record = fill.seq.flatMap { seq in cells.first { $0.seq == seq } }
-            let ours = fill.actionId.flatMap { id in cells.first { $0.id == id } }
+            let record = fill.seq.flatMap { bySeq[$0] }.map { cells[$0] }
+            let ours = fill.actionId.flatMap { byId[$0] }.map { cells[$0] }
             if var cell = ours {
                 // The cell of the record goes first: the number is the key of one cell only.
                 if let record { store.dropCells(serial, [record.id]) }
