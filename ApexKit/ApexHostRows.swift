@@ -66,16 +66,16 @@ final class ApexHostRows: HostCarrier, HostHistory {
         let rows = settings.state.rows
         // A record the app has a row for keeps that row, under whatever name it was first handed over.
         let known = row.pumpId.flatMap { key in rows.first { $0.key == key } }
-        let syncId: String
-        if let known {
-            syncId = known.syncId
-        } else if let tempId = row.tempId {
-            syncId = "apex-bolus-t\(tempId)"
-        } else if let key = row.pumpId {
-            syncId = "apex-bolus-k\(key)"
-        } else {
-            syncId = "apex-bolus-a\(row.timestampMs)"
-        }
+        let syncId =
+            if let known {
+                known.syncId
+            } else if let tempId = row.tempId {
+                "apex-bolus-t\(tempId)"
+            } else if let key = row.pumpId {
+                "apex-bolus-k\(key)"
+            } else {
+                "apex-bolus-a\(row.timestampMs)"
+            }
         if let before = rows.first(where: { $0.syncId == syncId }), !before.waits, abs(before.units - row.amountUnits) > ApexProtocol.rounding {
             log.warn("Apex: the bolus row \(syncId) is final in the app at \(before.units) U; it is not changed to \(row.amountUnits) U")
         }
