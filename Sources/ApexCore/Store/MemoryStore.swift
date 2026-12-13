@@ -7,6 +7,10 @@ public final class MemoryStore: ApexStore {
     /// Everything the store keeps, as one value: a copy of it is the store at one moment.
     public struct Contents: Equatable, Codable {
 
+        /// The schema this contents was written with; a build reads only what it knows.
+        static let currentVersion = 1
+
+        public var version = 1
         public var snapshots: [String: [String: Snapshot]] = [:]
         public var cells: [String: [BolusCell]] = [:]
         public var nextCellId = 1
@@ -15,6 +19,30 @@ public final class MemoryStore: ApexStore {
         public var states: [String: [String: String]] = [:]
 
         public init() {}
+
+        private enum CodingKeys: String, CodingKey {
+            case version, snapshots, cells, nextCellId, clocks, clockLogs, states
+        }
+
+        /// Contents saved before `version` existed read as version 1, and a field saved with a
+        /// field missing reads it with the default fresh contents has. Contents written by a newer
+        /// build are refused: this build cannot know what it would lose.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+            guard version <= Self.currentVersion else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .version, in: c,
+                    debugDescription: "contents version \(version) is newer than \(Self.currentVersion)"
+                )
+            }
+            snapshots = try c.decodeIfPresent([String: [String: Snapshot]].self, forKey: .snapshots) ?? [:]
+            cells = try c.decodeIfPresent([String: [BolusCell]].self, forKey: .cells) ?? [:]
+            nextCellId = try c.decodeIfPresent(Int.self, forKey: .nextCellId) ?? 1
+            clocks = try c.decodeIfPresent([String: ClockOffset].self, forKey: .clocks) ?? [:]
+            clockLogs = try c.decodeIfPresent([String: [ClockLogEntry]].self, forKey: .clockLogs) ?? [:]
+            states = try c.decodeIfPresent([String: [String: String]].self, forKey: .states) ?? [:]
+        }
     }
 
     private let lock = NSRecursiveLock()

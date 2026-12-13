@@ -6,7 +6,6 @@ import os
 enum ApexStoreFile {
 
     static let fileName = "store.json"
-    static let quarantineName = "store-corrupt.json"
 
     private static let logger = os.Logger(subsystem: "apex.kit", category: "store")
     private static let failureLock = NSLock()
@@ -45,7 +44,7 @@ enum ApexStoreFile {
     }
 
     /// The store with what the file holds; an empty one when there is no file yet or it cannot be read.
-    /// A corrupt file is moved to `store-corrupt.json` first.
+    /// A corrupt file is moved aside to a timestamped `store-corrupt-<milliseconds>.json` first.
     static func open(
         _ log: ApexLog,
         folder: URL? = nil,
@@ -61,7 +60,7 @@ enum ApexStoreFile {
             } catch {
                 log.error(
                     "Apex: the driver's store on disk cannot be read (\(error.localizedDescription)), "
-                        + "moved to \(quarantineName)"
+                        + "moved aside"
                 )
                 _ = quarantine(file, log: log)
                 contents = MemoryStore.Contents()
@@ -90,19 +89,17 @@ enum ApexStoreFile {
         return store
     }
 
-    /// Move a file aside, replacing an older quarantine copy. Returns the new URL, or nil when the
-    /// move failed (the caller still starts empty).
+    /// Move a file aside under a timestamped name, so each quarantine keeps its own copy. Returns
+    /// the new URL, or nil when the move failed (the caller still starts empty).
     static func quarantine(_ file: URL, log: ApexLog) -> URL? {
-        let target = file.deletingLastPathComponent().appendingPathComponent(quarantineName)
+        let name = "store-corrupt-\(Int64(Date().timeIntervalSince1970 * 1000)).json"
+        let target = file.deletingLastPathComponent().appendingPathComponent(name)
         do {
-            if FileManager.default.fileExists(atPath: target.path) {
-                try FileManager.default.removeItem(at: target)
-            }
             try FileManager.default.moveItem(at: file, to: target)
             excludeFromBackup(target, log: log)
             return target
         } catch {
-            log.error("Apex: the driver's store was not moved to \(quarantineName), \(error.localizedDescription)")
+            log.error("Apex: the driver's store was not moved to \(name), \(error.localizedDescription)")
             return nil
         }
     }
