@@ -23,6 +23,7 @@ final class ApexPumpScreenModel: ObservableObject {
     @Published var connectionText = "—"
     @Published var pumpLines: [Line] = []
     @Published var heartbeatPeriod: Int
+    @Published var tracePublicInLog: Bool
     @Published var message = ""
     @Published var busy = false
     @Published var isSuspended = false
@@ -44,6 +45,7 @@ final class ApexPumpScreenModel: ObservableObject {
     init(_ pumpManager: ApexPumpManager) {
         self.pumpManager = pumpManager
         heartbeatPeriod = ApexConst.heartbeatPeriod(pumpManager.settings.state.heartbeatPeriod)
+        tracePublicInLog = pumpManager.settings.state.tracePublicInLog
         read()
     }
 
@@ -163,6 +165,11 @@ final class ApexPumpScreenModel: ObservableObject {
     func setHeartbeatPeriod(_ minutes: Int) {
         heartbeatPeriod = minutes
         pumpManager.settings.update { $0.heartbeatPeriod = minutes }
+    }
+
+    func setTracePublicInLog(_ value: Bool) {
+        tracePublicInLog = value
+        pumpManager.settings.update { $0.tracePublicInLog = value }
     }
 
     func changeSettings(_ change: @escaping (inout ApexSettings) -> Void) {
@@ -786,6 +793,7 @@ struct ApexPumpDriverView: View {
                         Text("\(minutes) min").tag(minutes)
                     }
                 }
+                Toggle("Readable trace in exported log", isOn: Binding(get: { model.tracePublicInLog }, set: { model.setTracePublicInLog($0) }))
             }
             Section {
                 NavigationLink("Driver log") { ApexLogView(model: model) }
