@@ -303,14 +303,16 @@ public final class BolusReconciliation {
         belowMax.reserveCapacity(known.count)
         var latest: Int?
         for place in known {
-            latest = max(latest ?? place.atMs, place.atMs)
-            belowMax.append(latest ?? place.atMs)
+            let current = latest.map { max($0, place.atMs) } ?? place.atMs
+            latest = current
+            belowMax.append(current)
         }
         var aboveMin: [Int] = Array(repeating: 0, count: known.count)
         var earliest: Int?
         for index in known.indices.reversed() {
-            earliest = min(earliest ?? known[index].atMs, known[index].atMs)
-            aboveMin[index] = earliest ?? known[index].atMs
+            let current = earliest.map { min($0, known[index].atMs) } ?? known[index].atMs
+            earliest = current
+            aboveMin[index] = current
         }
         let lastReadMs = added.previousReadAtMs ?? endMs
         // In number order the two places only move forward: each settles by the prefix and suffix
