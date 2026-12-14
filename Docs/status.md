@@ -11,17 +11,19 @@ links here. The field-test numbers below are from a single self-experiment, not 
   merged at `27bdcf0`, wave2 at `2226859`, wave1 at `d25813e`).
 - Dec-14 fixes: branch `feat/dec14-fixes` at/after `3289cce`, based on `32b911c` and **not yet merged
   into `dev`** — replay characterization tests for the 2026-12-14 pump answers (`b0084d0`),
-  CodeFault self-heal (`f46775d`, `297e127`), and the opt-in readable APXT trace (`9232615`,
-  `3289cce`). `swift test`: 574 passing on this branch.
+  CodeFault self-heal (`f46775d`, `297e127`), the opt-in readable APXT trace (`9232615`,
+  `3289cce`), and deep BLE logging (`f3bf7aa..936ce8f`; see Deep logging below). `swift test`:
+  580 passing on this branch.
 - Design and plan: `facb949`.
 - Automation: none. The GitHub Actions workflow was removed on 2026-12-09 after hosted macOS
   runners repeatedly timed out. The last run (`48290926463`) failed because `core-macos`,
   `xcode-core`, and `trio-integration` were canceled after 15 minutes without a runner.
 - UI-only low-reservoir change: `feat/pump-screen-low-reservoir` at `d195a99`; not merged into `dev`.
 - SyaiKit: public `ru-backend` at `344752c`.
-- Trio harness: `1paulpo1/Trio` branch `trio-apex-xcodeproj`; ApexKit submodule `90d956f`, SyaiKit
-  submodule `344752c`. The submodule commit is an ancestor of `dev`, so it remains reachable after
-  the retired feature branch is deleted.
+- Trio harness: `1paulpo1/Trio` branch `trio-apex-xcodeproj`; ApexKit submodule `90d956f`
+  (as of 2026-12-09; not re-checked 2026-12-14), SyaiKit submodule `344752c`. The submodule
+  commit is an ancestor of `dev`, so it remains reachable after the retired feature branch
+  is deleted.
 - Branches: `main` stable, `dev` integration, `feat/*` short-lived.
 
 ## Local verification
@@ -57,7 +59,7 @@ A later 7-day log on ApexKit `90d956f` (2026-12-04 to 09) is summarized in
 one skipped daily-statistics read after BLE packet loss (8 Dec 12:32) and one 273 s heartbeat gap in
 refill mode (7 Dec 22:49; pump on, battery in — expected pump behavior, watchdog restored it).
 
-The follow-up 09–14.12 window (export 2026-12-07 15:31 – 2026-12-14 15:30 +03:00, on ApexKit
+The follow-up 07–14.12 window (export 2026-12-07 15:31 – 2026-12-14 15:30 +03:00, on ApexKit
 `90d956f` / `aa87ff6` / bench `e7b25bf` / `27bdcf0`) is summarized in
 [Docs/2026-12-14-seven-day-log-observations.md](2026-12-14-seven-day-log-observations.md). Headlines:
 the `aa87ff6` rate fix is verified in the field (false on-step warnings 29/51 → 0; the remaining
@@ -120,7 +122,7 @@ post-fix coverage.
 
 ### Readable APXT trace opt-in — device capture not yet verified
 
-- The trace has been exported as `<private>` (zero `APXT|` lines in the 09–14.12 export), so the
+- The trace has been exported as `<private>` (zero `APXT|` lines in the 07–14.12 export), so the
   Dec-09 SESS/BLE/EXCH validation item is still open.
 - Fix on `feat/dec14-fixes` (`9232615`, `3289cce`; not yet merged into `dev`): trace events go
   through a dedicated `ApexLog.trace` channel, logged at notice/`.public` **only** when the
@@ -139,6 +141,10 @@ post-fix coverage.
 - Implemented on `feat/dec14-fixes` (not yet merged into `dev`): `deepLogging` is
   default-off and persisted, and when on logs verbatim raw traffic (serial + any
   `0x35` password-change payload included) into exports at roughly 1–2 MB/day.
+  For offline analysis, sort by seq/epoch-ms: cross-queue emission can invert file
+  order, so a later-seq line can appear earlier in the file. TX lines are attempts,
+  not proof of delivery — cross-check the EXCH outcome for whether the frame was
+  actually sent.
 - **Known issue / gate:** the on-device capture check has **not yet been run** and
   is a pre-merge operator gate on the Trio harness: toggle on → one heartbeat +
   one bolus → export → confirm `grep -c "DEEP|"` > 0, lines not `<private>`, at

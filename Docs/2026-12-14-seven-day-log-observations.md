@@ -15,7 +15,7 @@ starts inside that review's window (`90d956f` segment, from 7 Dec) and extends p
 `.133` with `27bdcf0`.
 **ApexKit observed:** `90d956f`, `aa87ff6`, bench `e7b25bf`, `27bdcf0`; **current branch:**
 `feat/dec14-fixes` at/after `3289cce` (based on `dev` `32b911c`); **SyaiKit:** `344752c`.
-**Environment:** iOS 27.3, iPhone 16,1, Syai Ultra CGM, Apex TruCare III pump.
+**Environment:** iOS 27.3, iPhone 16,1, Syai Ultra CGM, Apex TruCare III pump (carried over from the Dec-09 review — same bench setup).
 
 **Important:** this is a personal bench run, not a clinical study. The export again contains
 warn/error-level lines; the raw `APXT` trace is absent (every trace line is `<private>`, zero
@@ -33,7 +33,7 @@ document.
 | --- | --- | ---: | --- |
 | `.110` | `90d956f` | 685 | Segment from 7 Dec 15:31 (export start). 29 of 51 rate-table warnings were the on-step float artifact fixed by `aa87ff6`. |
 | `.110` | `aa87ff6` | 1057 | False on-step rate warnings drop to 0 of 60. Link-aware reads (`7230fcc`, 9 Dec) are included in this build. |
-| bench `.109` | `e7b25bf` | 14 | Short bench segment on the older `e7b25bf` bench build, recorded separately from the field segments. At 14 status lines it is a bench check, not a field run; it carries no evidence for or against the `90d956f` → `aa87ff6` change and is recorded for completeness. |
+| bench `.109` | `e7b25bf` | 14 | Short bench segment on the older `e7b25bf` bench build, recorded separately from the field segments. Installed on the evening of 13 Dec for a Syai V1.5 bench test, with no field evidence attributed to it. At 14 status lines it is a bench check, not a field run; it carries no evidence for or against the `90d956f` → `aa87ff6` change and is recorded for completeness. |
 | `.133` | `27bdcf0` | 205 | Wave-3 merge build (`27bdcf0`, 13 Dec). Contains the 14 Dec CodeFault lock-out (§2.3). |
 
 ## 2. Per-build findings
@@ -108,7 +108,9 @@ replay characterization tests (`b0084d0`).
 ### 2.4. Bench segment — bench `.109` / `e7b25bf` — [INFO]
 
 A short segment on the older bench build (`e7b25bf`, Trio bench `.109`), 14 `Pump status:`
-lines. It is a bench check on that build, not field evidence: no deliveries in it are used to
+lines. Operator-confirmed provenance: installed on the evening of 13 Dec and run as a Syai
+V1.5 bench test (`.109`/`e7b25bf`, 14 Pump status lines, no field evidence attributed to it).
+It is a bench check on that build, not field evidence: no deliveries in it are used to
 judge any fix, and no incident in this window is attributed to it.
 
 ### 2.5. Single-incident clusters carried over from the Dec-09 review — [INFO]
