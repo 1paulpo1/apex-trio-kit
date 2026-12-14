@@ -19,6 +19,10 @@ final class ApexExchangeTimingTests: XCTestCase {
         return (log, preferences, link, exchange)
     }
 
+    private func seq(_ line: String) throws -> Int {
+        try XCTUnwrap(Int(line.split(separator: "|", omittingEmptySubsequences: false)[3]))
+    }
+
     func testDeepLoggingOffEmitsNothing() {
         let (log, _, _, exchange) = deepBench()
         _ = exchange.sendControlAndWait(ApexProtocol.ControlOpcode.bolus, payload: [0x28, 0x00])
@@ -31,6 +35,7 @@ final class ApexExchangeTimingTests: XCTestCase {
         let answer = exchange.sendControlAndWait(ApexProtocol.ControlOpcode.bolus, payload: [0x28, 0x00])
         XCTAssertEqual(answer, .accepted)
         XCTAssertEqual(log.deepLines.count, 2)
+        XCTAssertEqual(link.writes.count, 1)
         guard log.deepLines.count == 2, link.writes.count == 1 else { return }
         // TX line decodes to exactly the written bytes, identity block included.
         XCTAssertEqual(hexToBytes(String(log.deepLines[0].split(separator: "|").last!)), link.writes[0])
@@ -39,12 +44,11 @@ final class ApexExchangeTimingTests: XCTestCase {
         XCTAssertEqual(hexToBytes(String(log.deepLines[1].split(separator: "|").last!)), hexToBytes(Frames.ack))
         // Ordering vs EXCH done: shared seq counter — TX seq < RX seq < done seq.
         let done = try XCTUnwrap(log.lines.first { $0.contains("EXCH|done") })
-        func seq(_ line: String) -> Int { Int(line.split(separator: "|", omittingEmptySubsequences: false)[3]) ?? -1 }
-        XCTAssertLessThan(seq(log.deepLines[0]), seq(log.deepLines[1]))
-        XCTAssertLessThan(seq(log.deepLines[1]), seq(done))
+        XCTAssertLessThan(try seq(log.deepLines[0]), try seq(log.deepLines[1]))
+        XCTAssertLessThan(try seq(log.deepLines[1]), try seq(done))
     }
 
-    func testDeepLoggingCapturesACrcBrokenReplyChunk() {
+    func testDeepLoggingCapturesACrcBrokenReplyChunk() throws {
         let (log, preferences, link, exchange) = deepBench()
         preferences.deepLogging = true
         var broken = hexToBytes(Frames.ack)
@@ -55,6 +59,8 @@ final class ApexExchangeTimingTests: XCTestCase {
         XCTAssertEqual(log.deepLines.count, 2)
         guard log.deepLines.count == 2 else { return }
         XCTAssertEqual(hexToBytes(String(log.deepLines[1].split(separator: "|").last!)), broken)
+        let done = try XCTUnwrap(log.lines.first { $0.contains("EXCH|done") })
+        XCTAssertLessThan(try seq(log.deepLines[1]), try seq(done))
     }
 
     func testDeepLoggingIsIndependentOfTraceEnabled() {

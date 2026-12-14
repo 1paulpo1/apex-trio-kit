@@ -368,7 +368,7 @@ final class HeartbeatOverdueTests: XCTestCase {
 
 final class ApexTraceChannelTests: XCTestCase {
 
-    func testTraceEventsGoThroughTheTraceChannel() {
+    func testTraceEventsGoThroughTheTraceChannel() throws {
         final class SpyLog: ApexLog {
             var infos: [String] = []
             var traces: [String] = []
@@ -382,7 +382,8 @@ final class ApexTraceChannelTests: XCTestCase {
         let trace = ApexTrace(log, TestPreferences(), TestTime())
         trace.event(.sess, "open", ["reason": "test"])
         XCTAssertEqual(log.traces.count, 1)
-        XCTAssertTrue(log.traces[0].contains("APXT|"))
+        let traced = try XCTUnwrap(log.traces.first)
+        XCTAssertTrue(traced.contains("APXT|"))
         XCTAssertTrue(log.infos.isEmpty)
     }
 
@@ -398,7 +399,9 @@ final class ApexTraceChannelTests: XCTestCase {
         preferences.deepLogging = true
         trace.deepChunk("RX", [0xAA, 0x02, 0xFF])
         XCTAssertEqual(log.deepLines.count, 1)
+        XCTAssertTrue(log.lines.isEmpty)
         let line = try XCTUnwrap(log.deepLines.first)
+        XCTAssertEqual(line, "DEEP|1|1793714400000|1|re8e0s0|RX|len=3|aa 02 ff")
         XCTAssertTrue(line.hasPrefix("DEEP|1|"), line)
         XCTAssertTrue(line.contains("|RX|len=3|"), line)
         XCTAssertTrue(line.hasSuffix("aa 02 ff"), line)  // ApexFrame.hex is lowercase spaced
