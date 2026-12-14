@@ -354,4 +354,154 @@ final class ApexPumpScreenModelTests: XCTestCase {
         harness.model.isSuspended = true
         XCTAssertFalse(harness.model.canChangeSettings) // existing blockers unchanged
     }
+
+    func testSpokenValuesUseExpandedForms() {
+        // Exact strings, as the connection-summary tests assert the resolved localized strings.
+        XCTAssertEqual(
+            ApexPumpScreenModel.deliverySpoken(rate: 0.65, suspended: false, temp: true),
+            "0.65 units per hour, temporary"
+        )
+        XCTAssertEqual(
+            ApexPumpScreenModel.deliverySpoken(rate: 0.65, suspended: false, temp: false),
+            "0.65 units per hour"
+        )
+        XCTAssertEqual(
+            ApexPumpScreenModel.deliverySpoken(rate: 0.65, suspended: true, temp: false),
+            "Suspended"
+        )
+        XCTAssertEqual(
+            ApexPumpScreenModel.deliverySpoken(rate: nil, suspended: false, temp: false),
+            "no data"
+        )
+        XCTAssertEqual(
+            ApexPumpScreenModel.batterySpoken(volts: 1.38, percent: 52),
+            "1.38 volts, 52 percent"
+        )
+        XCTAssertEqual(ApexPumpScreenModel.batterySpoken(volts: 1.38, percent: nil), "1.38 volts")
+        XCTAssertEqual(ApexPumpScreenModel.batterySpoken(volts: nil, percent: 52), "52 percent")
+        XCTAssertEqual(ApexPumpScreenModel.batterySpoken(volts: nil, percent: nil), "no data")
+        XCTAssertEqual(ApexPumpScreenModel.reservoirSpoken(units: 161.9), "161.9 units")
+        XCTAssertEqual(ApexPumpScreenModel.reservoirSpoken(units: nil), "no data")
+
+        // The model carries the spoken forms of what the status card shows.
+        let harness = screenModelHarness()
+        XCTAssertEqual(harness.model.deliverySpokenText, "0.65 units per hour")
+        XCTAssertEqual(harness.model.reservoirSpokenText, "161.9 units")
+    }
+
+    func testAnnouncementsFireOnlyOnCategoryTransitions() {
+        // The harness baseline (applied before the model was created) is active delivery, no
+        // alarm, link down. The first read in `init` establishes that baseline silently; the
+        // seam is swapped for a collector afterwards, so every post below is a transition.
+        let harness = screenModelHarness()
+        var announcements: [String] = []
+        harness.model.announce = { announcements.append($0) }
+
+        func apply(
+            scheduledBasalRate: Double = 0.65, suspended: Bool = false, tbrActive: Bool = false,
+            tbrRate: Double = 0, activeAlarmCodes: [Int] = [], readAtMs: Int
+        ) {
+            let status = ApexStatusV1(
+                activeProfileIndex: 0, clockSeconds: 0, reservoirUnits: 161.9, deliveredTodayUnits: 0,
+                lastStop: nil, tbrElapsedMinutes: 0, scheduledBasalRate: scheduledBasalRate, suspended: suspended,
+                locked: false, tbrActive: tbrActive, tbrRate: tbrRate, tbrMode: 0,
+                activeAlarmCodes: activeAlarmCodes, tbrDurationMinutes: 0, batteryBars: 2
+            )
+            harness.manager.driver.pumpState.applyStatus(status, raw: [], readAtMs: readAtMs, settings: harness.baseSettings)
+            harness.model.open()
+            harness.model.close()
+        }
+
+        // No category change: silence. A later answer advances the connection age text without
+        // leaving its category (the category itself is pinned in `testConnectionSummaryPrecedence`
+        // and in the builder test below; the harness link cannot come up), and a rate wiggle
+        // within active delivery is not a delivery-category change either.
+        apply(readAtMs: 2_000)
+        apply(readAtMs: 3_000)
+        apply(scheduledBasalRate: 0.7, readAtMs: 4_000)
+        XCTAssertEqual(announcements, [])
+
+        // Active -> suspended: exactly one announcement, naming the new delivery state.
+        apply(scheduledBasalRate: 0.7, suspended: true, readAtMs: 5_000)
+        XCTAssertEqual(announcements, ["Suspended"])
+
+        // Suspended -> active: one more, with the expanded spoken rate.
+        apply(scheduledBasalRate: 0.65, readAtMs: 6_000)
+        XCTAssertEqual(announcements, ["Suspended", "0.65 units per hour"])
+
+        // Active -> temporary announces; a temp-rate wiggle within temporary does not.
+        apply(tbrActive: true, tbrRate: 1.2, readAtMs: 7_000)
+        apply(tbrActive: true, tbrRate: 1.3, readAtMs: 8_000)
+        XCTAssertEqual(announcements.count, 3)
+        XCTAssertEqual(announcements.last, "1.2 units per hour, temporary")
+
+        // An alarm appearing announces once; a second alarm code while one is active does not.
+        apply(tbrActive: true, tbrRate: 1.3, activeAlarmCodes: [42], readAtMs: 9_000)
+        apply(tbrActive: true, tbrRate: 1.3, activeAlarmCodes: [42, 43], readAtMs: 10_000)
+        XCTAssertEqual(announcements.count, 4)
+        XCTAssertEqual(announcements.last, "Pump alarm")
+
+        // The alarm clearing announces its clearing.
+        apply(tbrActive: true, tbrRate: 1.3, readAtMs: 11_000)
+        XCTAssertEqual(announcements.count, 5)
+        XCTAssertEqual(announcements.last, "Pump alarm cleared")
+
+        // Delivery and alarm changing in the same read: still one post, joining both.
+        apply(suspended: true, activeAlarmCodes: [7], readAtMs: 12_000)
+        XCTAssertEqual(announcements.count, 6)
+        XCTAssertTrue(announcements.last?.contains("Suspended") == true)
+        XCTAssertTrue(announcements.last?.contains("Pump alarm") == true)
+    }
+
+    func testAnnouncementTextJoinsChangedCategoriesAndStaysSilentWithinThem() {
+        // Baseline (no previous categories): silent, whatever the current values are.
+        XCTAssertNil(ApexPumpScreenModel.announcementText(
+            previousDelivery: nil, delivery: .suspended, deliverySpokenText: "Suspended",
+            previousConnection: nil, connection: .notConnected, connectionText: "Not connected",
+            previousAlarm: nil, alarm: true, alarmText: "Pump alarm"
+        ))
+
+        // Age-only change: the connection text advanced but its category did not, and nothing
+        // else changed, so there is no announcement.
+        XCTAssertNil(ApexPumpScreenModel.announcementText(
+            previousDelivery: .active, delivery: .active, deliverySpokenText: "0.65 units per hour",
+            previousConnection: .updated, connection: .updated, connectionText: "Connected · updated 5 min ago",
+            previousAlarm: false, alarm: false, alarmText: "Pump alarm cleared"
+        ))
+
+        // Rate-only change within a delivery category: silent for the same reason.
+        XCTAssertNil(ApexPumpScreenModel.announcementText(
+            previousDelivery: .active, delivery: .active, deliverySpokenText: "0.7 units per hour",
+            previousConnection: .notConnected, connection: .notConnected, connectionText: "Not connected",
+            previousAlarm: false, alarm: false, alarmText: "Pump alarm cleared"
+        ))
+
+        // Delivery and connection changing together: one joined text for the one post.
+        XCTAssertEqual(
+            ApexPumpScreenModel.announcementText(
+                previousDelivery: .active, delivery: .suspended, deliverySpokenText: "Suspended",
+                previousConnection: .updated, connection: .stale, connectionText: "Connected, no data",
+                previousAlarm: false, alarm: false, alarmText: "Pump alarm cleared"
+            ),
+            "Suspended; Connected, no data"
+        )
+
+        // Alarm appearing and clearing, each on its own.
+        XCTAssertEqual(
+            ApexPumpScreenModel.announcementText(
+                previousDelivery: .active, delivery: .active, deliverySpokenText: "0.65 units per hour",
+                previousConnection: .notConnected, connection: .notConnected, connectionText: "Not connected",
+                previousAlarm: false, alarm: true, alarmText: "Pump alarm"
+            ),
+            "Pump alarm"
+        )
+        XCTAssertEqual(
+            ApexPumpScreenModel.announcementText(
+                previousDelivery: .active, delivery: .active, deliverySpokenText: "0.65 units per hour",
+                previousConnection: .notConnected, connection: .notConnected, connectionText: "Not connected",
+                previousAlarm: true, alarm: false, alarmText: "Pump alarm cleared"
+            ),
+            "Pump alarm cleared"
+        )
+    }
 }

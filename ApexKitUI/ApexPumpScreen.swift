@@ -23,6 +23,15 @@ final class ApexPumpScreenModel: ObservableObject {
         case updated
     }
 
+    /// Where delivery stands, for announcements: a rate change within a category is not a
+    /// delivery change worth speaking over VoiceOver, a change of category is.
+    enum DeliveryCategory: Equatable {
+        case uninitialized
+        case suspended
+        case temporary
+        case active
+    }
+
     @Published var settings: ApexSettings?
     @Published var batteryVolts: Double?
     @Published var batteryPercent: Int?
@@ -31,6 +40,9 @@ final class ApexPumpScreenModel: ObservableObject {
     @Published var batteryText = "—"
     @Published var connectionText = "—"
     @Published var connectionCategory: ConnectionCategory = .notConnected
+    @Published var deliverySpokenText = ApexPumpScreenModel.deliverySpoken(rate: nil, suspended: false, temp: false)
+    @Published var reservoirSpokenText = ApexPumpScreenModel.reservoirSpoken(units: nil)
+    @Published var batterySpokenText = ApexPumpScreenModel.batterySpoken(volts: nil, percent: nil)
     @Published var alarmCount = 0
     @Published var pumpLines: [Line] = []
     @Published var heartbeatPeriod: Int
@@ -55,6 +67,18 @@ final class ApexPumpScreenModel: ObservableObject {
     /// Seam for tests: production writes through the driver, which re-checks its blockers at
     /// apply time and reports a refusal as a failure.
     var settingsWriter: (@escaping (inout ApexSettings) -> Void, @escaping (ApexFailure?) -> Void) -> Void
+
+    /// Seam for tests: post a VoiceOver announcement. At most one post per read, and only on a
+    /// category transition, see `announcementText`.
+    var announce: (String) -> Void = { text in
+        UIAccessibility.post(notification: .announcement, argument: text)
+    }
+
+    /// The categories the last read announced against; nil until the first read sets the
+    /// baseline those comparisons are made from.
+    private var announcedDeliveryCategory: DeliveryCategory?
+    private var announcedConnectionCategory: ConnectionCategory?
+    private var announcedHasAlarm: Bool?
 
     /// A change made while a write is in flight, queued behind it (composed, so the latest
     /// change to a field wins). Depth 1: further changes compose onto it.
@@ -182,6 +206,33 @@ final class ApexPumpScreenModel: ObservableObject {
         let newConnectionText = summary.text
         let newConnectionCategory = summary.category
 
+        let newDeliveryCategory: DeliveryCategory
+        let newDeliverySpokenText: String
+        if !pump.isInitialized {
+            newDeliveryCategory = .uninitialized
+            newDeliverySpokenText = Self.deliverySpoken(rate: nil, suspended: false, temp: false)
+        } else if pump.suspended {
+            newDeliveryCategory = .suspended
+            newDeliverySpokenText = Self.deliverySpoken(rate: pump.scheduledBasalRate, suspended: true, temp: false)
+        } else if pump.tbrActive {
+            newDeliveryCategory = .temporary
+            newDeliverySpokenText = Self.deliverySpoken(rate: pump.tbrRate, suspended: false, temp: true)
+        } else {
+            newDeliveryCategory = .active
+            newDeliverySpokenText = Self.deliverySpoken(rate: pump.scheduledBasalRate, suspended: false, temp: false)
+        }
+        let newReservoirSpokenText = pump.isInitialized
+            ? Self.reservoirSpoken(units: pump.reservoirUnits)
+            : Self.reservoirSpoken(units: nil)
+        let newBatterySpokenText = Self.batterySpoken(volts: newBatteryVolts, percent: newBatteryPercent)
+        let newAlarmAnnouncementText: String
+        if newHasAlarm {
+            let base = String(localized: "Pump alarm", comment: "Apex banner shown while a pump alarm is active")
+            newAlarmAnnouncementText = newAlarmCount > 1 ? "\(base) (\(newAlarmCount))" : base
+        } else {
+            newAlarmAnnouncementText = String(localized: "Pump alarm cleared", comment: "Apex announcement when the pump alarm is no longer active")
+        }
+
         var pumpNow: [Line] = []
         pumpNow.append(Line(name: "Serial number", value: state.serialNumber))
         if let version = pump.version {
@@ -206,7 +257,24 @@ final class ApexPumpScreenModel: ObservableObject {
         if batteryText != newBatteryText { batteryText = newBatteryText }
         if connectionText != newConnectionText { connectionText = newConnectionText }
         if connectionCategory != newConnectionCategory { connectionCategory = newConnectionCategory }
+        if deliverySpokenText != newDeliverySpokenText { deliverySpokenText = newDeliverySpokenText }
+        if reservoirSpokenText != newReservoirSpokenText { reservoirSpokenText = newReservoirSpokenText }
+        if batterySpokenText != newBatterySpokenText { batterySpokenText = newBatterySpokenText }
         if pumpLines != pumpNow { pumpLines = pumpNow }
+
+        // Announcements fire only on category transitions: the first read establishes the
+        // baseline silently, and a read that changes several categories posts once, joined.
+        let announcement = Self.announcementText(
+            previousDelivery: announcedDeliveryCategory, delivery: newDeliveryCategory,
+            deliverySpokenText: newDeliverySpokenText,
+            previousConnection: announcedConnectionCategory, connection: newConnectionCategory,
+            connectionText: newConnectionText,
+            previousAlarm: announcedHasAlarm, alarm: newHasAlarm, alarmText: newAlarmAnnouncementText
+        )
+        announcedDeliveryCategory = newDeliveryCategory
+        announcedConnectionCategory = newConnectionCategory
+        announcedHasAlarm = newHasAlarm
+        if let announcement { announce(announcement) }
     }
 
     func setHeartbeatPeriod(_ minutes: Int) {
@@ -368,6 +436,72 @@ final class ApexPumpScreenModel: ObservableObject {
         return (.connected, String(localized: "Connected", comment: "Apex pump screen connection status when the link is up"))
     }
 
+    /// The delivery value as VoiceOver should speak it: the visible abbreviations (`U/h`,
+    /// `temp`, `—`) expanded, at the visible precision. A nil rate is the uninitialized pump.
+    static func deliverySpoken(rate: Double?, suspended: Bool, temp: Bool) -> String {
+        if suspended {
+            return String(localized: "Suspended", comment: "Apex spoken pump delivery status while delivery is suspended")
+        }
+        guard let rate else { return noDataSpoken }
+        let rateText = spokenRate(rate)
+        return temp
+            ? String(localized: "\(rateText) units per hour, temporary", comment: "Apex spoken pump delivery rate during a temporary basal")
+            : String(localized: "\(rateText) units per hour", comment: "Apex spoken pump delivery rate")
+    }
+
+    /// The reservoir value as VoiceOver should speak it.
+    static func reservoirSpoken(units: Double?) -> String {
+        guard let units else { return noDataSpoken }
+        let unitsText = String(format: "%.1f", units)
+        return String(localized: "\(unitsText) units", comment: "Apex spoken pump reservoir amount")
+    }
+
+    /// The battery value as VoiceOver should speak it: what the pump reported, expanded.
+    static func batterySpoken(volts: Double?, percent: Int?) -> String {
+        switch (volts, percent) {
+        case let (volts?, percent?):
+            let voltsText = String(format: "%.2f", volts)
+            return String(localized: "\(voltsText) volts, \(percent) percent", comment: "Apex spoken pump battery charge")
+        case let (volts?, nil):
+            let voltsText = String(format: "%.2f", volts)
+            return String(localized: "\(voltsText) volts", comment: "Apex spoken pump battery voltage")
+        case let (nil, percent?):
+            return String(localized: "\(percent) percent", comment: "Apex spoken pump battery charge percent")
+        case (nil, nil):
+            return noDataSpoken
+        }
+    }
+
+    /// One announcement for the categories that changed in a read, joining their new summary
+    /// texts; nil when nothing changed. Nil previous categories are the first read's baseline,
+    /// which is silent. The comparison is on categories, not texts, so an exact-text change
+    /// within a category (a rate wiggle, an advancing age) never announces.
+    static func announcementText(
+        previousDelivery: DeliveryCategory?, delivery: DeliveryCategory, deliverySpokenText: String,
+        previousConnection: ConnectionCategory?, connection: ConnectionCategory, connectionText: String,
+        previousAlarm: Bool?, alarm: Bool, alarmText: String
+    ) -> String? {
+        guard let previousDelivery, let previousConnection, let previousAlarm else { return nil }
+        var parts: [String] = []
+        if previousDelivery != delivery { parts.append(deliverySpokenText) }
+        if previousConnection != connection { parts.append(connectionText) }
+        if previousAlarm != alarm { parts.append(alarmText) }
+        return parts.isEmpty ? nil : parts.joined(separator: "; ")
+    }
+
+    private static var noDataSpoken: String {
+        String(localized: "no data", comment: "Apex spoken value when the pump has not provided data")
+    }
+
+    /// The delivery rate at the visible text's precision, without the trailing zeros speech
+    /// would otherwise read out ("0.650" for a 0.65 rate, which the card shows as `0.650 U/h`).
+    private static func spokenRate(_ rate: Double) -> String {
+        var text = String(format: "%.3f", rate)
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") || text.hasSuffix(",") { text.removeLast() }
+        return text
+    }
+
     // Cached instead of a fresh formatter per read. A static formatter freezes the locale at
     // first use, so a mid-session system locale change applies on next launch — as it does for
     // this screen's other localized strings.
@@ -397,6 +531,8 @@ struct ApexPumpScreen: View {
     @ObservedObject var model: ApexPumpScreenModel
     let done: () -> Void
     let remove: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var askRemove = false
     @State private var askSuspend = false
@@ -513,14 +649,25 @@ struct ApexPumpScreen: View {
                 .padding(.vertical, 8)
             }
 
-            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 16) {
-                GridRow(alignment: .top) {
-                    statusBlock("Delivery", model.deliveryText, sensitive: true)
-                    statusBlock("Reservoir", model.reservoirText, sensitive: true)
+            if dynamicTypeSize >= .accessibility1 {
+                // At accessibility sizes the two-column grid would squeeze the values; one
+                // column keeps every block fully visible, in the grid's reading order.
+                VStack(alignment: .leading, spacing: 16) {
+                    statusBlock("Delivery", model.deliveryText, spoken: model.deliverySpokenText, sensitive: true)
+                    statusBlock("Reservoir", model.reservoirText, spoken: model.reservoirSpokenText, sensitive: true)
+                    statusBlock("Battery", model.batteryText, spoken: model.batterySpokenText)
+                    statusBlock("Connection", model.connectionText, spoken: model.connectionText)
                 }
-                GridRow(alignment: .top) {
-                    statusBlock("Battery", model.batteryText)
-                    statusBlock("Connection", model.connectionText)
+            } else {
+                Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 16) {
+                    GridRow(alignment: .top) {
+                        statusBlock("Delivery", model.deliveryText, spoken: model.deliverySpokenText, sensitive: true)
+                        statusBlock("Reservoir", model.reservoirText, spoken: model.reservoirSpokenText, sensitive: true)
+                    }
+                    GridRow(alignment: .top) {
+                        statusBlock("Battery", model.batteryText, spoken: model.batterySpokenText)
+                        statusBlock("Connection", model.connectionText, spoken: model.connectionText)
+                    }
                 }
             }
 
@@ -559,7 +706,7 @@ struct ApexPumpScreen: View {
         .padding(16)
     }
 
-    private func statusBlock(_ title: String, _ value: String, sensitive: Bool = false) -> some View {
+    private func statusBlock(_ title: String, _ value: String, spoken: String, sensitive: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.subheadline)
@@ -569,11 +716,12 @@ struct ApexPumpScreen: View {
                 .font(.title3)
                 .fontWeight(.semibold)
                 .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
                 .privacySensitive(sensitive)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
+        .accessibilityValue(spoken)
     }
 
     @ViewBuilder
@@ -962,6 +1110,7 @@ struct ApexLogView: View {
 
     let model: ApexPumpScreenModel
     @State private var text = ""
+    @ScaledMetric(relativeTo: .body) private var logFontSize: CGFloat = 10
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -972,7 +1121,7 @@ struct ApexLogView: View {
                 .padding(.top, 8)
             ScrollView {
                 Text(text)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: logFontSize, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
                     .textSelection(.enabled)
