@@ -9,7 +9,7 @@ links here. The field-test numbers below are from a single self-experiment, not 
 
 - Code baseline: `dev` at `32b911c` (wave4 merge `feat/wave4-performance-simplification`; wave3
   merged at `27bdcf0`, wave2 at `2226859`, wave1 at `d25813e`).
-- Dec-14 fixes: branch `feat/dec14-fixes` at `3289cce`, based on `32b911c` and **not yet merged
+- Dec-14 fixes: branch `feat/dec14-fixes` at/after `3289cce`, based on `32b911c` and **not yet merged
   into `dev`** — replay characterization tests for the 2026-12-14 pump answers (`b0084d0`),
   CodeFault self-heal (`f46775d`, `297e127`), and the opt-in readable APXT trace (`9232615`,
   `3289cce`). `swift test`: 574 passing on this branch.

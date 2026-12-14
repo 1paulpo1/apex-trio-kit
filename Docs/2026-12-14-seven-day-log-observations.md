@@ -14,7 +14,7 @@ starts inside that review's window (`90d956f` segment, from 7 Dec) and extends p
 **Trio builds:** `.110` with ApexKit `90d956f` and `aa87ff6`; bench `.109` with `e7b25bf`;
 `.133` with `27bdcf0`.
 **ApexKit observed:** `90d956f`, `aa87ff6`, bench `e7b25bf`, `27bdcf0`; **current branch:**
-`feat/dec14-fixes` at `3289cce` (based on `dev` `32b911c`); **SyaiKit:** `344752c`.
+`feat/dec14-fixes` at/after `3289cce` (based on `dev` `32b911c`); **SyaiKit:** `344752c`.
 **Environment:** iOS 27.3, iPhone 16,1, Syai Ultra CGM, Apex TruCare III pump.
 
 **Important:** this is a personal bench run, not a clinical study. The export again contains
