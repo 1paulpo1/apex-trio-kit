@@ -199,7 +199,7 @@ func testDeepLoggingCapturesACrcBrokenReplyChunk() {
     broken[broken.count - 1] ^= 0xFF  // corrupt CRC only (never the length byte)
     link.replies = [broken]
     let answer = exchange.sendControlAndWait(ApexProtocol.ControlOpcode.bolus, payload: [0x28, 0x00])
-    XCTAssertEqual(answer, .answerBroken)
+    XCTAssertEqual(answer, .none)  // CRC-broken control reply maps to .none (ApexAnswer has no .answerBroken case)
     XCTAssertEqual(log.deepLines.count, 2)
     XCTAssertEqual(hexToBytes(String(log.deepLines[1].split(separator: "|").last!)), broken)
 }
