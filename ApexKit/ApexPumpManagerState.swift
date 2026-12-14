@@ -440,7 +440,7 @@ final class ApexManagerLog: ApexLog {
     /// Called with every warning and error, for the app's own device log.
     var onProblem: ((String) -> Void)?
 
-    var tracePublic = false
+    @Atomic var tracePublic = false
 
     /// The last lines, oldest first.
     var lines: [String] {
