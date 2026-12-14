@@ -1,6 +1,6 @@
 # ApexKit status and field-test notes
 
-Last updated: 2026-12-14. Update this file when the code or field-test state changes.
+Last updated: 2026-12-15. Update this file when the code or field-test state changes.
 
 This is the detailed status record for the independent ApexKit fork. The README stays short and
 links here. The field-test numbers below are from a single self-experiment, not a clinical study.
@@ -118,7 +118,10 @@ post-fix coverage.
   journal is settled as new, still drawing `journalMismatch`/`accountOpen` when the day's field
   is unplaced. Breaks 1–2 are unchanged (nothing kept, user told); `emptyTooSoon` (5 h) and the
   acknowledgement gate are untouched. **Not yet field-proven:** no real-pump run has exercised
-  the self-heal; the 14 Dec pump answers are pinned as replay tests (`b0084d0`).
+  the self-heal; the 14 Dec pump answers are pinned as replay tests (`b0084d0`). The length-framing
+  change (`63020bd`) reset persisted break hashes once: the first identical break after upgrading
+  mismatches the stored hash and restarts the count at 1 — the fail-safe direction, tolerating one
+  extra break before self-heal can fire.
 
 ### Readable APXT trace opt-in — device capture not yet verified
 
