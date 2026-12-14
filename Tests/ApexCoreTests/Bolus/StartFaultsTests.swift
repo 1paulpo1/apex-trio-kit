@@ -324,4 +324,88 @@ final class WholeJournalTests: XCTestCase {
         XCTAssertFalse(bench.rows().contains { $0.amountUnits > 50.0 })
         XCTAssertTrue(bench.notices().contains { $0.kind == .implausibleRow })
     }
+
+    /// The forced settle reuses the whole journal the failing attempt read: one read serves both.
+    func testTheForcedSettleReusesTheWholeJournalTheFailingAttemptRead() throws {
+        try bench.past(JournalBench.ten(), dayRaw: 80)
+        let notOverlying = others + JournalBench.ten(minutesBeforeTwo: 900).prefix(7)
+        bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+        XCTAssertThrowsError(try bench.settle(notOverlying, dayRaw: 92))
+        XCTAssertTrue(bench.rows().isEmpty)
+        XCTAssertTrue(try bench.settleForced(notOverlying, dayRaw: 92))
+        XCTAssertEqual(bench.wholeReads, 1)
+        XCTAssertEqual(bench.rows().count, 3)
+        XCTAssertEqual(bench.rows().reduce(0.0) { $0 + $1.amountUnits }, 0.3, accuracy: 1e-9)
+        XCTAssertTrue(bench.notices().contains { $0.kind == .journalMismatch })
+    }
+
+    /// Through the production path: two breaks throw and keep nothing, the third identical
+    /// break settles — the days moved on meanwhile, the bolus journal is the same one.
+    func testTheThirdIdenticalBreakThroughReconciliationSettles() throws {
+        try bench.past(JournalBench.ten(), dayRaw: 80)
+        let notOverlying = others + JournalBench.ten(minutesBeforeTwo: 900).prefix(7)
+        bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+        XCTAssertThrowsError(try bench.reconcile(notOverlying, dayRaw: 92))
+        bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+        XCTAssertThrowsError(try bench.reconcile(notOverlying, dayRaw: 93))
+        bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+        XCTAssertTrue(try bench.reconcile(notOverlying, dayRaw: 94))
+        XCTAssertEqual(bench.rows().count, 3)
+        XCTAssertEqual(bench.rows().reduce(0.0) { $0 + $1.amountUnits }, 0.3, accuracy: 1e-9)
+        XCTAssertTrue(bench.notices().contains { $0.kind == .journalMismatch })
+        XCTAssertNil(bench.store.state(bench.serial, BolusReconciliation.breakCountKey))
+    }
+
+    /// The incremental answer stays the same but the older records of the whole journal
+    /// changed: the count restarts, only the third break of the new journal settles.
+    func testAChangedWholeJournalRestartsTheCount() throws {
+        try bench.past(JournalBench.ten(), dayRaw: 80)
+        let first = others + JournalBench.ten(minutesBeforeTwo: 900).prefix(7)
+        let second = others + JournalBench.ten(minutesBeforeTwo: 900, raw: 12).prefix(7)
+        for _ in 0..<2 {
+            bench.thenWhole(first, recordCount: BolusCells.capacity)
+            XCTAssertThrowsError(try bench.reconcile(first, dayRaw: 92))
+        }
+        for _ in 0..<2 {
+            bench.thenWhole(second, recordCount: BolusCells.capacity)
+            XCTAssertThrowsError(try bench.reconcile(first, dayRaw: 92))
+        }
+        bench.thenWhole(second, recordCount: BolusCells.capacity)
+        XCTAssertTrue(try bench.reconcile(first, dayRaw: 92))
+        XCTAssertEqual(bench.rows().count, 3)
+    }
+
+    /// A reconciliation that succeeds again clears the count.
+    func testASuccessfulReconciliationClearsTheCount() throws {
+        try bench.past(JournalBench.ten(), dayRaw: 80)
+        let notOverlying = others + JournalBench.ten(minutesBeforeTwo: 900).prefix(7)
+        for _ in 0..<2 {
+            bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+            XCTAssertThrowsError(try bench.reconcile(notOverlying, dayRaw: 92))
+        }
+        XCTAssertTrue(try bench.reconcile([at(0, 20)] + JournalBench.ten().prefix(9), dayRaw: 100))  // field moved 20 steps = the record's 0.5 U
+        bench.clearWritten()
+        for _ in 0..<2 {
+            bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+            XCTAssertThrowsError(try bench.reconcile(notOverlying, dayRaw: 92))
+        }
+        bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+        XCTAssertTrue(try bench.reconcile(notOverlying, dayRaw: 92))
+    }
+
+    /// The count is kept in the store outside the failed transaction: fresh reconciler
+    /// instances over the same store (an app restart) continue the count, and the third
+    /// break settles with the whole journal read by that attempt.
+    func testTheCountSurvivesFreshInstancesOverTheSameStore() throws {
+        try bench.past(JournalBench.ten(), dayRaw: 80)
+        let notOverlying = others + JournalBench.ten(minutesBeforeTwo: 900).prefix(7)
+        for _ in 0..<2 {
+            bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+            XCTAssertThrowsError(try bench.reconcile(notOverlying, dayRaw: 92))
+        }
+        XCTAssertEqual(bench.store.state(bench.serial, BolusReconciliation.breakCountKey), "2")
+        bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+        XCTAssertTrue(try bench.reconcileFresh(notOverlying, dayRaw: 94))
+        XCTAssertNil(bench.store.state(bench.serial, BolusReconciliation.breakCountKey))
+    }
 }

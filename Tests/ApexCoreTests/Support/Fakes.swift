@@ -214,20 +214,47 @@ final class JournalBench {
     let history = FakeHistory()
     let preferences = TestPreferences()
     private let carrier = CollectingCarrier()
+    private let notifier = CollectingNotifier()
     private var told: [HostWrite] = []
     private var whole: [ApexJournalAnswer<ApexBolusRecord>] = []
 
     /// How many times the whole journal was asked for.
     private(set) var wholeReads = 0
 
+    private func nextWhole(_ serial: String) -> ApexJournalAnswer<ApexBolusRecord>? {
+        wholeReads += 1
+        return whole.isEmpty ? nil : whole.removeFirst()
+    }
+
     private lazy var journal: BolusReconciliation = BolusReconciliation(
         log, store,
-        readWhole: { [unowned self] _ in
-            self.wholeReads += 1
-            return self.whole.isEmpty ? nil : self.whole.removeFirst()
-        },
+        readWhole: { [unowned self] in self.nextWhole($0) },
         carrier, history, preferences, reservoirNow: { nil }, ApexTrace(log, preferences, TestTime())
     )
+
+    /// A new `BolusReconciliation` over the same read-whole queue: an app restart over the same store.
+    private func freshJournal() -> BolusReconciliation {
+        BolusReconciliation(
+            log, store,
+            readWhole: { [unowned self] in self.nextWhole($0) },
+            carrier, history, preferences, reservoirNow: { nil }, ApexTrace(log, preferences, TestTime())
+        )
+    }
+
+    private lazy var reconciliation: Reconciliation = makeReconciliation(journal)
+
+    /// A `Reconciliation` wired as `ApexDriver` wires it, over a link that is never driven.
+    private func makeReconciliation(_ bolus: BolusReconciliation) -> Reconciliation {
+        let time = TestTime()
+        let trace = ApexTrace(log, preferences, time)
+        let exchange = ApexExchange(log, preferences, TestLink(), trace, notifier, time)
+        let delivery = ApexBolusDelivery(log, time, exchange)
+        let manager = ApexManager(log, preferences, time, ApexPumpState(), trace, exchange, delivery)
+        let tbrReconciliation = TbrReconciliation(log, store, carrier, trace)
+        let periodKeeper = BasalPeriodKeeper(log, preferences, store, history, trace)
+        let runningBolus = RunningBolus(log, manager, delivery, trace, time)
+        return Reconciliation(log, store, bolus, tbrReconciliation, periodKeeper, runningBolus, carrier, preferences, trace)
+    }
 
     /// Everything that went to the host app, the line drawn too, in order.
     var written: [HostWrite] { carrier.written + told }
@@ -294,6 +321,47 @@ final class JournalBench {
         return true
     }
 
+    /// `answer` settled forced whole, reusing the whole journal the failing attempt read.
+    @discardableResult
+    func settleForced(
+        _ answer: [BolusCells.Answered], dayRaw: Int, nowMs: Int = JournalBench.nowMs, recordCount: Int? = nil
+    ) throws -> Bool {
+        let days = Self.days(bolusRaw: dayRaw)
+        guard let settled = try journal.settle(
+            serial, Self.answerOf(answer, recordCount: recordCount), days: days, offsetMs: 0, nowMs: nowMs, forceWhole: true
+        ) else { return false }
+        told += settled.told
+        StatisticsDays(store, serial).keepReconciled(days, readAtMs: nowMs)
+        return true
+    }
+
+    /// `answer` reconciled through the production `Reconciliation`, on the bench's one instance.
+    @discardableResult
+    func reconcile(_ answer: [BolusCells.Answered], dayRaw: Int) throws -> Bool {
+        try runReconciliation(reconciliation, answer, dayRaw: dayRaw)
+    }
+
+    /// As `reconcile`, with fresh reconciler instances over the same store and read-whole queue.
+    @discardableResult
+    func reconcileFresh(_ answer: [BolusCells.Answered], dayRaw: Int) throws -> Bool {
+        try runReconciliation(makeReconciliation(freshJournal()), answer, dayRaw: dayRaw)
+    }
+
+    private func runReconciliation(_ reconciliation: Reconciliation, _ answer: [BolusCells.Answered], dayRaw: Int) throws -> Bool {
+        let nowMs = Self.nowMs
+        let picture = PumpPicture(
+            heartbeatAtMs: nowMs,
+            status: ApexPumpState.StatusCard(status: deliveryStatus(), raw: [], readAtMs: nowMs, settings: nil),
+            boluses: JournalRead(Self.answerOf(answer), repeatedBroken: false),
+            bolusGate: BolusGate.Decision(true, "test"),
+            days: JournalRead(Self.days(bolusRaw: dayRaw), repeatedBroken: false),
+            tbr: nil,
+            tbrGate: TbrGate.Decision(false, "test"),
+            readAtMs: nowMs, start: false
+        )
+        return try reconciliation.run(serial, picture, offsetMs: 0).succeeded
+    }
+
     /// The trace events of the settling, by name.
     func traced() -> [String] {
         log.tracedEvents()
@@ -326,7 +394,7 @@ final class JournalBench {
         ApexJournalAnswer([day(bolusRaw: bolusRaw, dayOfMonth: 3, index: 0)], recordCount: 1)
     }
 
-    /// A day of November 2026, `dayOfMonth`, with the bolus field at `bolusRaw` steps, at `index` of its answer.
+    /// A day of 2026: `month` (November by default) and `dayOfMonth`, with the bolus field at `bolusRaw` steps, at `index` of its answer.
     static func day(bolusRaw: Int, dayOfMonth: Int, index: Int, month: Int = 11, basalRaw: Int = 0, tbrRaw: Int = 0) -> ApexRead<ApexDailyRecord> {
         var raw = [UInt8](repeating: 0, count: ApexDailyRecord.recordSize)
         raw[0] = ApexResponseFrame.marker

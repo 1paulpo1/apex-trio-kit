@@ -77,12 +77,23 @@ public final class Reconciliation {
     /// The line drawn, its notice and the loop opened, is told only after that: a reconciliation cut short keeps
     /// no line and tells none, and the next one draws it again and tells it once.
     public func run(_ serial: String, _ picture: PumpPicture, offsetMs: Int, withPeriod: Bool = true) throws -> Result {
-        let result = try store.transaction { try settle(serial, picture, offsetMs: offsetMs, withPeriod: withPeriod) }
-        for write in result.told { carrier.carry(write, serial: serial) }
-        return result
+        do {
+            let result = try store.transaction { try settle(serial, picture, offsetMs: offsetMs, withPeriod: withPeriod, forceWhole: false) }
+            bolusReconciliation.clearWholeBreaks(serial)
+            for write in result.told { carrier.carry(write, serial: serial) }
+            return result
+        } catch let fault as CodeFaultError {
+            let count = bolusReconciliation.noteWholeBreak(serial)
+            guard count >= BolusReconciliation.wholeBreakLimit else { throw fault }
+            log.warn("Apex: the bolus journal broke the reconciliation \(count) times with the same records: it is taken whole as new")
+            bolusReconciliation.clearWholeBreaks(serial)
+            let result = try store.transaction { try settle(serial, picture, offsetMs: offsetMs, withPeriod: withPeriod, forceWhole: true) }
+            for write in result.told { carrier.carry(write, serial: serial) }
+            return result
+        }
     }
 
-    private func settle(_ serial: String, _ picture: PumpPicture, offsetMs: Int, withPeriod: Bool) throws -> Result {
+    private func settle(_ serial: String, _ picture: PumpPicture, offsetMs: Int, withPeriod: Bool, forceWhole: Bool) throws -> Result {
         // The statistics are what everything is held against, and they show every step the motor gave today:
         // an answer with no day is not what the pump holds. Nothing is settled, the next heartbeat reads again.
         if picture.days.answer.entries.isEmpty { return notReconciled(picture, "statistics_no_day") }
@@ -93,7 +104,7 @@ public final class Reconciliation {
         if let boluses = picture.boluses {
             checked = try bolusReconciliation.settle(
                 serial, boluses.answer, days: picture.days.answer, offsetMs: offsetMs, nowMs: picture.readAtMs,
-                comparedAtMs: picture.heartbeatAtMs, allDays: picture.start
+                comparedAtMs: picture.heartbeatAtMs, allDays: picture.start, forceWhole: forceWhole
             )
         }
         tbrReconciliation.settle(

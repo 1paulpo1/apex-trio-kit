@@ -1,3 +1,5 @@
+import Foundation
+
 /// The one reconciliation of boluses, at the heartbeat with no bolus running. The answer is laid over the
 /// cells, see `BolusCells`; one that does not lay over them is read whole, see `WholeJournal`. Each new
 /// record is paired with our bolus, see `BolusAccount.pair`, and the rows must sum to the move of the bolus
@@ -14,6 +16,14 @@ public final class BolusReconciliation {
     private let reservoirNow: () -> Double?
     private let trace: ApexTrace
     private let table: WholeJournal
+
+    /// How many identical whole-journal breaks in a row take the journal whole as new, see `noteWholeBreak`.
+    static let wholeBreakLimit = 3
+    static let breakHashKey = "bolusJournalBreakHash"
+    static let breakCountKey = "bolusJournalBreakCount"
+
+    private let wholeLock = NSLock()
+    private var lastWholeJournal: ApexJournalAnswer<ApexBolusRecord>?
 
     /// - Parameters:
     ///   - readWhole: reads the whole bolus journal, see `WholeJournal`
@@ -109,7 +119,7 @@ public final class BolusReconciliation {
     /// - Throws: `CodeFaultError` when the journal cannot be what the pump holds, see `WholeJournal.check`
     public func settle(
         _ serial: String, _ answer: ApexJournalAnswer<ApexBolusRecord>, days: ApexJournalAnswer<ApexDailyRecord>,
-        offsetMs: Int, nowMs: Int, comparedAtMs: Int? = nil, allDays: Bool = false
+        offsetMs: Int, nowMs: Int, comparedAtMs: Int? = nil, allDays: Bool = false, forceWhole: Bool = false
     ) throws -> Settled? {
         if answer.entries.isEmpty && !answer.empty {
             log.warn("Apex: the bolus answer has no record it could read, taken as silence: nothing is settled")
@@ -117,13 +127,82 @@ public final class BolusReconciliation {
         }
         // The rows go to the app inside the transaction: cut short, the next answer writes them again over themselves.
         return try store.transaction {
-            try settleRows(serial, answer, days: days, offsetMs: offsetMs, nowMs: nowMs, comparedAtMs: comparedAtMs ?? nowMs, allDays: allDays)
+            try settleRows(
+                serial, answer, days: days, offsetMs: offsetMs, nowMs: nowMs, comparedAtMs: comparedAtMs ?? nowMs,
+                allDays: allDays, forceWhole: forceWhole
+            )
+        }
+    }
+
+    /// The last whole journal `settleRows` read, the one a break was judged on. A forced settle reuses it:
+    /// it is the journal that was counted, never a fresh read.
+    func judgedWholeJournal() -> ApexJournalAnswer<ApexBolusRecord>? {
+        wholeLock.lock()
+        defer { wholeLock.unlock() }
+        return lastWholeJournal
+    }
+
+    private func cacheJudgedWhole(_ whole: ApexJournalAnswer<ApexBolusRecord>) {
+        wholeLock.lock()
+        lastWholeJournal = whole
+        wholeLock.unlock()
+    }
+
+    /// The identity of a whole journal for the break count: FNV-1a 64 over `recordCount` and every frame byte.
+    /// The daily statistics are not in it: they move at every heartbeat while the journal stands.
+    private func wholeBreakHash(_ whole: ApexJournalAnswer<ApexBolusRecord>) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        func feed(_ byte: UInt8) {
+            hash ^= UInt64(byte)
+            hash &*= 0x0000_0100_0000_01b3
+        }
+        var count = UInt64(bitPattern: Int64(whole.recordCount))
+        for _ in 0..<(64 / 8) {
+            feed(UInt8(count & 0xFF))
+            count >>= 8
+        }
+        for entry in whole.entries {
+            for byte in entry.frame.raw { feed(byte) }
+        }
+        return String(hash, radix: 16)
+    }
+
+    /// Note one break of the reconciliation on the judged whole journal, outside the failed transaction:
+    /// a count kept inside it would be rolled back with it. The same journal again adds one, a changed one
+    /// starts over. Nil (`0`) when no whole journal was judged, or the store would not keep the count:
+    /// such a break is never forced.
+    func noteWholeBreak(_ serial: String) -> Int {
+        guard let whole = judgedWholeJournal() else { return 0 }
+        let hash = wholeBreakHash(whole)
+        do {
+            return try store.transaction {
+                let stored = store.state(serial, Self.breakCountKey).flatMap(Int.init) ?? 0
+                let count = store.state(serial, Self.breakHashKey) == hash ? stored + 1 : 1
+                store.putState(serial, Self.breakHashKey, hash)
+                store.putState(serial, Self.breakCountKey, String(count))
+                return count
+            }
+        } catch {
+            log.warn("Apex: the whole-journal break count could not be kept: \(error)")
+            return 0
+        }
+    }
+
+    /// Forget the break count: a reconciliation succeeded, or the journal is taken whole as new.
+    func clearWholeBreaks(_ serial: String) {
+        do {
+            try store.transaction {
+                store.putState(serial, Self.breakHashKey, nil)
+                store.putState(serial, Self.breakCountKey, nil)
+            }
+        } catch {
+            log.warn("Apex: the whole-journal break count could not be cleared: \(error)")
         }
     }
 
     private func settleRows(
         _ serial: String, _ answer: ApexJournalAnswer<ApexBolusRecord>, days: ApexJournalAnswer<ApexDailyRecord>,
-        offsetMs: Int, nowMs: Int, comparedAtMs: Int, allDays: Bool
+        offsetMs: Int, nowMs: Int, comparedAtMs: Int, allDays: Bool, forceWhole: Bool
     ) throws -> Settled? {
         let journal = BolusCells(store, serial)
         let account = BolusAccount(store, serial)
@@ -143,14 +222,23 @@ public final class BolusReconciliation {
         if let short = laid(answer) {
             added = short
         } else {
-            guard let whole = table.read(serial) else { return nil }
+            // Forced: the whole journal the failing attempt judged, from the cache, not read again.
+            let whole: ApexJournalAnswer<ApexBolusRecord>
+            if forceWhole, let judged = judgedWholeJournal() {
+                whole = judged
+            } else if let read = table.read(serial) {
+                cacheJudgedWhole(read)
+                whole = read
+            } else {
+                return nil
+            }
             count = whole.recordCount
             // More records came than one answer carries: the whole journal lays over the cells, and is reconciled as usual.
             if let long = laid(whole) {
                 added = long
             } else {
                 if table.emptyTooSoon(journal, whole, nowMs: nowMs) { return nil }
-                try table.check(journal, whole, offsetMs: offsetMs)
+                if !forceWhole { try table.check(journal, whole, offsetMs: offsetMs) }
                 journal.countSeen(count)
                 return table.settle(
                     serial, journal, whole, days: days, offsetMs: offsetMs, nowMs: nowMs, notBeforeMs: notBeforeMs(),
