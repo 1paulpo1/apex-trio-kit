@@ -79,15 +79,16 @@ public final class Reconciliation {
     public func run(_ serial: String, _ picture: PumpPicture, offsetMs: Int, withPeriod: Bool = true) throws -> Result {
         do {
             let result = try store.transaction { try settle(serial, picture, offsetMs: offsetMs, withPeriod: withPeriod, forceWhole: false) }
-            bolusReconciliation.clearWholeBreaks(serial)
+            // Cleared on a successful reconciliation only: a nil settle leaves the count standing.
+            if result.succeeded { bolusReconciliation.clearWholeBreaks(serial: serial) }
             for write in result.told { carrier.carry(write, serial: serial) }
             return result
         } catch let fault as CodeFaultError {
-            let count = bolusReconciliation.noteWholeBreak(serial)
+            let count = bolusReconciliation.noteWholeBreak(serial: serial)
             guard count >= BolusReconciliation.wholeBreakLimit else { throw fault }
             log.warn("Apex: the bolus journal broke the reconciliation \(count) times with the same records: it is taken whole as new")
-            bolusReconciliation.clearWholeBreaks(serial)
             let result = try store.transaction { try settle(serial, picture, offsetMs: offsetMs, withPeriod: withPeriod, forceWhole: true) }
+            if result.succeeded { bolusReconciliation.clearWholeBreaks(serial: serial) }
             for write in result.told { carrier.carry(write, serial: serial) }
             return result
         }

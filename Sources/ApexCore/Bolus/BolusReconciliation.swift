@@ -23,7 +23,7 @@ public final class BolusReconciliation {
     static let breakCountKey = "bolusJournalBreakCount"
 
     private let wholeLock = NSLock()
-    private var lastWholeJournal: ApexJournalAnswer<ApexBolusRecord>?
+    private var judgedWhole: (serial: String, whole: ApexJournalAnswer<ApexBolusRecord>)?
 
     /// - Parameters:
     ///   - readWhole: reads the whole bolus journal, see `WholeJournal`
@@ -134,17 +134,25 @@ public final class BolusReconciliation {
         }
     }
 
-    /// The last whole journal `settleRows` read, the one a break was judged on. A forced settle reuses it:
-    /// it is the journal that was counted, never a fresh read.
-    func judgedWholeJournal() -> ApexJournalAnswer<ApexBolusRecord>? {
+    /// The whole journal this attempt judged breaking, for `serial`: set immediately before the check that
+    /// throws on it, cleared when the check returns. A forced settle reuses it: it is the journal that was
+    /// counted, never a fresh read. A journal of another serial is no judged whole for this one.
+    func judgedWholeJournal(for serial: String) -> ApexJournalAnswer<ApexBolusRecord>? {
         wholeLock.lock()
         defer { wholeLock.unlock() }
-        return lastWholeJournal
+        guard let judged = judgedWhole, judged.serial == serial else { return nil }
+        return judged.whole
     }
 
-    private func cacheJudgedWhole(_ whole: ApexJournalAnswer<ApexBolusRecord>) {
+    private func cacheJudgedWhole(serial: String, _ whole: ApexJournalAnswer<ApexBolusRecord>) {
         wholeLock.lock()
-        lastWholeJournal = whole
+        judgedWhole = (serial, whole)
+        wholeLock.unlock()
+    }
+
+    private func clearJudgedWhole() {
+        wholeLock.lock()
+        judgedWhole = nil
         wholeLock.unlock()
     }
 
@@ -171,8 +179,8 @@ public final class BolusReconciliation {
     /// a count kept inside it would be rolled back with it. The same journal again adds one, a changed one
     /// starts over. Nil (`0`) when no whole journal was judged, or the store would not keep the count:
     /// such a break is never forced.
-    func noteWholeBreak(_ serial: String) -> Int {
-        guard let whole = judgedWholeJournal() else { return 0 }
+    func noteWholeBreak(serial: String) -> Int {
+        guard let whole = judgedWholeJournal(for: serial) else { return 0 }
         let hash = wholeBreakHash(whole)
         do {
             return try store.transaction {
@@ -189,7 +197,7 @@ public final class BolusReconciliation {
     }
 
     /// Forget the break count: a reconciliation succeeded, or the journal is taken whole as new.
-    func clearWholeBreaks(_ serial: String) {
+    func clearWholeBreaks(serial: String) {
         do {
             try store.transaction {
                 store.putState(serial, Self.breakHashKey, nil)
@@ -204,6 +212,9 @@ public final class BolusReconciliation {
         _ serial: String, _ answer: ApexJournalAnswer<ApexBolusRecord>, days: ApexJournalAnswer<ApexDailyRecord>,
         offsetMs: Int, nowMs: Int, comparedAtMs: Int, allDays: Bool, forceWhole: Bool
     ) throws -> Settled? {
+        // A fresh attempt judges anew: no whole judged before it stands. The forced retry of the same
+        // run does not clear: its judged whole is the cache it reuses.
+        if !forceWhole { clearJudgedWhole() }
         let journal = BolusCells(store, serial)
         let account = BolusAccount(store, serial)
         let reservoir = reservoirUnits(serial)
@@ -222,12 +233,14 @@ public final class BolusReconciliation {
         if let short = laid(answer) {
             added = short
         } else {
-            // Forced: the whole journal the failing attempt judged, from the cache, not read again.
+            // Forced on a judged whole: reuse the cache, read nothing again. Forced with none cached runs
+            // the check as usual, on the whole just read.
             let whole: ApexJournalAnswer<ApexBolusRecord>
-            if forceWhole, let judged = judgedWholeJournal() {
+            var reusingJudged = false
+            if forceWhole, let judged = judgedWholeJournal(for: serial) {
                 whole = judged
+                reusingJudged = true
             } else if let read = table.read(serial) {
-                cacheJudgedWhole(read)
                 whole = read
             } else {
                 return nil
@@ -238,7 +251,15 @@ public final class BolusReconciliation {
                 added = long
             } else {
                 if table.emptyTooSoon(journal, whole, nowMs: nowMs) { return nil }
-                if !forceWhole { try table.check(journal, whole, offsetMs: offsetMs) }
+                if reusingJudged {
+                    clearJudgedWhole()
+                } else {
+                    // Judged: cached immediately before the check, cleared when it returns, so only a
+                    // whole this attempt saw breaking can be counted, see `noteWholeBreak`.
+                    cacheJudgedWhole(serial: serial, whole)
+                    try table.check(journal, whole, offsetMs: offsetMs)
+                    clearJudgedWhole()
+                }
                 journal.countSeen(count)
                 return table.settle(
                     serial, journal, whole, days: days, offsetMs: offsetMs, nowMs: nowMs, notBeforeMs: notBeforeMs(),

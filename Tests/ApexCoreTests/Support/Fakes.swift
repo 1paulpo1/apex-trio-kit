@@ -335,6 +335,11 @@ final class JournalBench {
         return true
     }
 
+    /// Note a break on the bench journal against its serial, as `Reconciliation.run` does: the count it returns.
+    func noteBreak() -> Int {
+        journal.noteWholeBreak(serial: serial)
+    }
+
     /// `answer` reconciled through the production `Reconciliation`, on the bench's one instance.
     @discardableResult
     func reconcile(_ answer: [BolusCells.Answered], dayRaw: Int) throws -> Bool {

@@ -408,4 +408,40 @@ final class WholeJournalTests: XCTestCase {
         XCTAssertTrue(try bench.reconcileFresh(notOverlying, dayRaw: 94))
         XCTAssertNil(bench.store.state(bench.serial, BolusReconciliation.breakCountKey))
     }
+
+    /// A nil settle — the whole read came back nil, nothing was settled and nothing thrown — is no
+    /// success: the count stands, and the next identical break is the third and settles.
+    func testANilSettleDoesNotClearTheBreakCount() throws {
+        try bench.past(JournalBench.ten(), dayRaw: 80)
+        let notOverlying = others + JournalBench.ten(minutesBeforeTwo: 900).prefix(7)
+        for _ in 0..<2 {
+            bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+            XCTAssertThrowsError(try bench.reconcile(notOverlying, dayRaw: 92))
+        }
+        XCTAssertEqual(bench.store.state(bench.serial, BolusReconciliation.breakCountKey), "2")
+        XCTAssertFalse(try bench.reconcile(notOverlying, dayRaw: 92))
+        XCTAssertEqual(bench.store.state(bench.serial, BolusReconciliation.breakCountKey), "2")
+        bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+        XCTAssertTrue(try bench.reconcile(notOverlying, dayRaw: 92))
+        XCTAssertNil(bench.store.state(bench.serial, BolusReconciliation.breakCountKey))
+    }
+
+    /// A whole journal the check let through was not judged breaking: nothing stands to note afterwards.
+    func testASuccessfulWholeSettleLeavesNoJudgedWholeToNote() throws {
+        try bench.past(JournalBench.ten(), dayRaw: 80)
+        bench.thenWhole(others)
+        XCTAssertTrue(try bench.settle(others, dayRaw: 92))
+        XCTAssertEqual(bench.noteBreak(), 0)
+        XCTAssertNil(bench.store.state(bench.serial, BolusReconciliation.breakCountKey))
+    }
+
+    /// Forced with no judged whole cached, the check runs as usual: a journal that does not lay over
+    /// the cells breaks instead of being taken whole.
+    func testTheForcedSettleWithNoJudgedWholeRunsTheCheck() throws {
+        try bench.past(JournalBench.ten(), dayRaw: 80)
+        let notOverlying = others + JournalBench.ten(minutesBeforeTwo: 900).prefix(7)
+        bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+        XCTAssertThrowsError(try bench.settleForced(notOverlying, dayRaw: 92))
+        XCTAssertTrue(bench.rows().isEmpty)
+    }
 }
