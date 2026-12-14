@@ -72,6 +72,7 @@ public final class ApexPumpManager: DeviceManager {
 
     init(state: ApexManagerState, passwords: ApexPasswordStore = ApexKeychainPasswordStore()) {
         settings = ApexManagerSettings(state, passwords: passwords)
+        log.tracePublic = settings.state.tracePublicInLog
         activePumpAlarmCodes = Set(state.activePumpAlarmCodes ?? [])
         let time = SystemTime()
         store = ApexStoreFile.open(log)
@@ -101,6 +102,7 @@ public final class ApexPumpManager: DeviceManager {
     private func wire() {
         settings.onChange = { [weak self] in
             guard let self else { return }
+            log.tracePublic = settings.state.tracePublicInLog
             pumpDelegate.notify { $0?.pumpManagerDidUpdateState(self) }
         }
         rows.emit = { [weak self] in self?.hand($0) }

@@ -150,4 +150,24 @@ final class ApexBolusRecordTests: XCTestCase {
         // Above 15 U the step is four raw units.
         XCTAssertEqual(ApexBolusRecord.roundedUpToStep(601), 604)
     }
+
+    /// The pump's latest-bolus answer at the 2026-12-14 03:25 reconciliation break, as logged:
+    /// the newest record is the 03:23 SMB, the next eight are 12.12 afternoon, the last is a spliced cell stamped 14:57:59.
+    func testTheAnswerOf20261214Decode() throws {
+        let newest = try XCTUnwrap(ApexBolusRecord.decode(ApexResponseFrame(hexToBytes(
+            "AA 16 80 A3 21 00 1A 0C 0E 03 17 3B 07 00 07 00 00 00 00 00 2A 9A"))))
+        XCTAssertEqual(newest.clockSeconds, UtcClock.seconds(year: 2026, month: 12, day: 14, hour: 3, minute: 23, second: 59))
+        XCTAssertEqual(newest.requestedUnits, 0.175, accuracy: 1e-9)
+        XCTAssertEqual(newest.deliveredUnits, 0.175, accuracy: 1e-9)
+
+        let december12 = try XCTUnwrap(ApexBolusRecord.decode(ApexResponseFrame(hexToBytes(
+            "AA 16 80 A3 21 01 1A 0C 0C 11 03 3B 05 00 05 00 00 00 00 00 8D 5E"))))
+        XCTAssertEqual(december12.clockSeconds, UtcClock.seconds(year: 2026, month: 12, day: 12, hour: 17, minute: 3, second: 59))
+
+        let spliced = try XCTUnwrap(ApexBolusRecord.decode(ApexResponseFrame(hexToBytes(
+            "AA 16 80 A3 21 09 1A 0C 0C 0E 39 3B 7F 00 80 00 00 00 00 00 59 9D"))))
+        XCTAssertEqual(spliced.requestedUnits, 3.175, accuracy: 1e-9)
+        XCTAssertEqual(spliced.deliveredUnits, 3.2, accuracy: 1e-9)
+        XCTAssertFalse(spliced.dateBroken)
+    }
 }

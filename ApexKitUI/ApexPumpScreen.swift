@@ -23,6 +23,8 @@ final class ApexPumpScreenModel: ObservableObject {
     @Published var connectionText = "—"
     @Published var pumpLines: [Line] = []
     @Published var heartbeatPeriod: Int
+    @Published var tracePublicInLog: Bool
+    @Published var deepLogging: Bool
     @Published var message = ""
     @Published var busy = false
     @Published var isSuspended = false
@@ -44,6 +46,8 @@ final class ApexPumpScreenModel: ObservableObject {
     init(_ pumpManager: ApexPumpManager) {
         self.pumpManager = pumpManager
         heartbeatPeriod = ApexConst.heartbeatPeriod(pumpManager.settings.state.heartbeatPeriod)
+        tracePublicInLog = pumpManager.settings.state.tracePublicInLog
+        deepLogging = pumpManager.settings.state.deepLogging
         read()
     }
 
@@ -158,11 +162,26 @@ final class ApexPumpScreenModel: ObservableObject {
         if batteryText != newBatteryText { batteryText = newBatteryText }
         if connectionText != newConnectionText { connectionText = newConnectionText }
         if pumpLines != pumpNow { pumpLines = pumpNow }
+
+        let newHeartbeatPeriod = ApexConst.heartbeatPeriod(state.heartbeatPeriod)
+        if heartbeatPeriod != newHeartbeatPeriod { heartbeatPeriod = newHeartbeatPeriod }
+        if tracePublicInLog != state.tracePublicInLog { tracePublicInLog = state.tracePublicInLog }
+        if deepLogging != state.deepLogging { deepLogging = state.deepLogging }
     }
 
     func setHeartbeatPeriod(_ minutes: Int) {
         heartbeatPeriod = minutes
         pumpManager.settings.update { $0.heartbeatPeriod = minutes }
+    }
+
+    func setTracePublicInLog(_ value: Bool) {
+        tracePublicInLog = value
+        pumpManager.settings.update { $0.tracePublicInLog = value }
+    }
+
+    func setDeepLogging(_ value: Bool) {
+        deepLogging = value
+        pumpManager.settings.update { $0.deepLogging = value }
     }
 
     func changeSettings(_ change: @escaping (inout ApexSettings) -> Void) {
@@ -786,6 +805,16 @@ struct ApexPumpDriverView: View {
                         Text("\(minutes) min").tag(minutes)
                     }
                 }
+                Toggle("Readable trace in exported log", isOn: Binding(get: { model.tracePublicInLog }, set: { model.setTracePublicInLog($0) }))
+                Toggle("Deep BLE logging (raw traffic)", isOn: Binding(
+                    get: { model.deepLogging },
+                    set: { model.setDeepLogging($0) }
+                ))
+                Text("Exports then contain verbatim pump traffic — including the serial and any "
+                    + "password-change payload — and logs grow by roughly 1–2 MB per day. "
+                    + "Turn off when the test is done.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             Section {
                 NavigationLink("Driver log") { ApexLogView(model: model) }

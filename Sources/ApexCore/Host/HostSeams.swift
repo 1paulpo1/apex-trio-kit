@@ -46,6 +46,9 @@ public protocol ApexPreferences: AnyObject {
     /// Whether the trace lines are written.
     var traceEnabled: Bool { get }
 
+    /// Whether raw pump traffic is written as deep lines.
+    var deepLogging: Bool { get }
+
     /// The moment the host app registered this pump, UTC milliseconds: no row is dated before it.
     var pumpRegisteredAtMs: Int { get }
 
@@ -72,6 +75,11 @@ public protocol ApexPreferences: AnyObject {
     /// Whether both limits were synced from the host app and are values the pump can carry: the pump's
     /// own limits are written only then.
     var limitsKnown: Bool { get }
+}
+
+public extension ApexPreferences {
+
+    var deepLogging: Bool { false }
 }
 
 /// What the driver tells the user about, apart from the notices of the account, see `NoticeKind`.

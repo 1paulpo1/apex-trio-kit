@@ -445,7 +445,7 @@ public final class ApexManager: ApexFrameSink {
         let serial = preferences.serialNumber
         if !pumpState.serialNumber.isEmpty && pumpState.serialNumber != serial {
             log.debug("Apex: a different pump answered, forgetting what was known of the last one")
-            trace.event(.sess, "pump_changed", ["was": pumpState.serialNumber, "now": serial])
+            trace.event(.sess, "pump_changed", ["reason": "serial_changed"])
             pumpState.reset()
         }
         pumpState.serialNumber = serial

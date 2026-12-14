@@ -366,6 +366,50 @@ final class HeartbeatOverdueTests: XCTestCase {
     }
 }
 
+final class ApexTraceChannelTests: XCTestCase {
+
+    func testTraceEventsGoThroughTheTraceChannel() throws {
+        final class SpyLog: ApexLog {
+            var infos: [String] = []
+            var traces: [String] = []
+            func debug(_ message: String) {}
+            func info(_ message: String) { infos.append(message) }
+            func warn(_ message: String) {}
+            func error(_ message: String) {}
+            func trace(_ message: String) { traces.append(message) }
+        }
+        let log = SpyLog()
+        let trace = ApexTrace(log, TestPreferences(), TestTime())
+        trace.event(.sess, "open", ["reason": "test"])
+        XCTAssertEqual(log.traces.count, 1)
+        let traced = try XCTUnwrap(log.traces.first)
+        XCTAssertTrue(traced.contains("APXT|"))
+        XCTAssertTrue(log.infos.isEmpty)
+    }
+
+    func testDeepChunkFormatsAndGatesOnDeepLoggingOnly() throws {
+        let log = CollectingLog()
+        let preferences = TestPreferences()
+        let trace = ApexTrace(log, preferences, TestTime())
+        // Off by default: nothing emitted, no sequence consumed.
+        trace.deepChunk("RX", [0xAA, 0x02, 0xFF])
+        XCTAssertTrue(log.deepLines.isEmpty)
+        // On, with APXT trace disabled: still emitted, APXT-shaped with DEEP marker.
+        preferences.traceEnabled = false
+        preferences.deepLogging = true
+        trace.deepChunk("RX", [0xAA, 0x02, 0xFF])
+        XCTAssertEqual(log.deepLines.count, 1)
+        XCTAssertTrue(log.lines.isEmpty)
+        let line = try XCTUnwrap(log.deepLines.first)
+        XCTAssertEqual(line, "DEEP|1|1793714400000|1|re8e0s0|RX|len=3|aa 02 ff")
+        XCTAssertTrue(line.hasPrefix("DEEP|1|"), line)
+        XCTAssertTrue(line.contains("|RX|len=3|"), line)
+        XCTAssertTrue(line.hasSuffix("aa 02 ff"), line)  // ApexFrame.hex is lowercase spaced
+        XCTAssertEqual(line.split(separator: "|", omittingEmptySubsequences: false)[3], "1")  // gated-off call consumed no seq
+        XCTAssertTrue(log.tracedEvents().isEmpty)
+    }
+}
+
 final class ReadAgainTests: XCTestCase {
 
     private var notWorking: [String] = []
@@ -541,6 +585,25 @@ final class BrokenRecordTests: XCTestCase {
         XCTAssertEqual(BrokenRecord.brokenBolus(withNew, kept: kept.map { $0.frame.raw }).count, 1)
         // With nothing kept every flickering record counts.
         XCTAssertEqual(BrokenRecord.brokenBolus(withNew, kept: nil).count, 2)
+    }
+
+    /// At the start after the 2026-12-14 break the pump's slots 1–3 (month 09) no longer match
+    /// the December copy kept: they flicker against it, slot 4 is past the kept copy and does not.
+    func testClosedDaysThatNoLongerMatchTheCopyAtTheStartAreBroken() {
+        let kept = [
+            JournalBench.day(bolusRaw: 256, dayOfMonth: 14, index: 0, month: 12).frame.raw,
+            JournalBench.day(bolusRaw: 800, dayOfMonth: 13, index: 1, month: 12).frame.raw,
+            JournalBench.day(bolusRaw: 810, dayOfMonth: 12, index: 2, month: 12).frame.raw,
+            JournalBench.day(bolusRaw: 820, dayOfMonth: 11, index: 3, month: 12).frame.raw,
+        ]
+        let answer = ApexJournalAnswer([
+            JournalBench.day(bolusRaw: 256, dayOfMonth: 14, index: 0, month: 12),
+            JournalBench.day(bolusRaw: 793, dayOfMonth: 12, index: 1, month: 9),
+            JournalBench.day(bolusRaw: 840, dayOfMonth: 11, index: 2, month: 9),
+            JournalBench.day(bolusRaw: 1120, dayOfMonth: 10, index: 3, month: 9),
+            JournalBench.day(bolusRaw: 900, dayOfMonth: 9, index: 4, month: 9),
+        ], recordCount: 5)
+        XCTAssertEqual(BrokenRecord.brokenDay(answer, kept: kept, closedToo: true).map { $0.frame.recordIndex }, [1, 2, 3])
     }
 }
 
