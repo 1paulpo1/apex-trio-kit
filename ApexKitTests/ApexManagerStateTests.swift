@@ -122,6 +122,16 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertTrue(decoded.tracePublicInLog)
     }
 
+    func testManagerSeedsAndRefreshesLogTracePublicFromState() {
+        var state = ApexManagerState()
+        state.tracePublicInLog = true
+        let manager = ApexPumpManager(state: state, passwords: ApexMemoryPasswordStore())
+        XCTAssertTrue(manager.log.tracePublic)
+
+        manager.settings.update { $0.tracePublicInLog = false }
+        XCTAssertFalse(manager.log.tracePublic)
+    }
+
     func testAFutureSchemaIsRejectedRatherThanOverwritten() {
         let json = #"{"schemaVersion":99,"serialNumber":"12345678"}"#
         XCTAssertNil(managerState(rawJSON: json))
