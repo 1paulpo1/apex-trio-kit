@@ -33,4 +33,18 @@ final class ApexPumpScreenModelTests: XCTestCase {
         model.open()
         XCTAssertGreaterThan(publications, 0)
     }
+
+    func testDeepLoggingStartsOffAndTogglePersistsToManagerState() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        let model = ApexPumpScreenModel(manager)
+        defer {
+            model.close()
+            model.close()
+        }
+
+        XCTAssertFalse(model.deepLogging)
+        model.setDeepLogging(true)
+        XCTAssertTrue(manager.settings.state.deepLogging)
+        XCTAssertTrue(model.deepLogging)
+    }
 }
