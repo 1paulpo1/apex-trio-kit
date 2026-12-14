@@ -22,11 +22,24 @@
 
 ## Review Focus
 
-1. **Journal changes between breaks.** A bolus delivered between heartbeat N and N+1 changes the incremental answer, so the count must reset — a forced settle must never run on a stale hash. *Pinned by Task 2 test 2.*
-2. **Daily statistics change every heartbeat** (basal/TBR counters grow). The break hash must exclude the days answer or the threshold never fires while basal delivers. *Pinned by Task 2 implementation note and test 1 (same bolus answer, advancing `dayRaw`).*
-3. **App restart mid-sequence.** The break count is persisted outside the failed transaction, so it survives restart; if the pump journal legitimately changed while the app was dead, the hash differs and the count resets. *Pinned by Task 2 (count stored via `store.state`, asserted via a fresh `BolusReconciliation` over the same store in test 3).*
-4. **Readable trace leaking secrets.** APXT lines must contain no serial, password, or reservoir values; the opt-in is default-off and persisted. *Pinned by Task 3 audit step (grep every `trace.event` field) and the state round-trip test.*
-5. **Forced settle draws `journalMismatch` and gates on `accountOpen`.** After self-heal the user still acknowledges once — the plan must not silently resume dosing past an unplaced bolus field. *Pinned by Task 2 test 1 (notice kind asserted).*
+1. **Journal changes between breaks.** A bolus delivered between heartbeats changes the
+   whole journal, so the hash must reset — a forced settle must never run on a journal
+   that was not itself counted three times. *Pinned by Task 2 test 3 (whole-only change).*
+2. **Daily statistics change every heartbeat** (basal/TBR counters grow; slot 0 changed
+   between the 03:25 and 03:30 breaks in the log). The break hash covers the whole
+   bolus journal only, never the days answer. *Pinned by Task 2 test 2 (advancing `dayRaw`).*
+3. **App restart mid-sequence, and transaction rollback.** The count is written by
+   `Reconciliation.run`'s catch, outside the failed transaction (an inner store would be
+   rolled back by the outer snapshot — verified). It survives restart; if the pump journal
+   changed while the app was dead, the hash differs and the count resets. *Pinned by
+   Task 2 tests 4 (success clears) and 5 (fresh instances over the same store).*
+4. **Readable trace leaking secrets.** Serial numbers leave the trace events (enumerated
+   in Task 3 Step 1); reservoir values stay by explicit policy (already in every export via
+   Trio's own Reservoir lines, and the exporter redacts serials). Opt-in default off.
+   *Pinned by Task 3 audit step and the state round-trip test.*
+5. **Forced settle draws `journalMismatch` and gates on `accountOpen`.** After self-heal
+   the user still acknowledges once — the plan must not silently resume dosing past an
+   unplaced bolus field. *Pinned by Task 2 tests 1–2 (notice kind asserted).*
 
 ---
 
@@ -57,7 +70,7 @@ Append to `ApexBolusRecordTests`:
 
 ```swift
 /// The pump's latest-bolus answer at the 2026-12-14 03:25 reconciliation break, as logged:
-/// the newest record is the 03:23 SMB, the next eight are 12.12 afternoon, the last is spliced.
+/// the newest record is the 03:23 SMB, the next eight are 12.12 afternoon, the last is a spliced cell stamped 14:57:59.
 func testTheAnswerOf20261214Decode() throws {
     let newest = try XCTUnwrap(ApexBolusRecord.decode(ApexResponseFrame(hexToBytes(
         "AA 16 80 A3 21 00 1A 0C 0E 03 17 3B 07 00 07 00 00 00 00 00 2A 9A"))))
@@ -70,7 +83,7 @@ func testTheAnswerOf20261214Decode() throws {
     XCTAssertEqual(december12.clockSeconds, UtcClock.seconds(year: 2026, month: 12, day: 12, hour: 17, minute: 3, second: 59))
 
     let spliced = try XCTUnwrap(ApexBolusRecord.decode(ApexResponseFrame(hexToBytes(
-        "AA 16 80 A3 21 09 1A 0C 0E 39 3B 7F 00 80 00 00 00 00 00 59 9D"))))
+        "AA 16 80 A3 21 09 1A 0C 0C 0E 39 3B 7F 00 80 00 00 00 00 00 59 9D"))))
     XCTAssertEqual(spliced.requestedUnits, 3.175, accuracy: 1e-9)
     XCTAssertEqual(spliced.deliveredUnits, 3.2, accuracy: 1e-9)
     XCTAssertFalse(spliced.dateBroken)
@@ -142,17 +155,28 @@ git commit -m "test: pin the 2026-12-14 pump answers behind the reconciliation b
 
 ### Task 2: Self-heal after three identical whole-journal breaks (ApexCore)
 
-`WholeJournal.check` keeps throwing on breaks 1–2. When the **same incremental bolus
-answer** breaks the reconciliation for the 3rd consecutive time, settle the freshly read
-whole journal as new via the existing `table.settle` path.
+`WholeJournal.check` keeps throwing on breaks 1–2. When the **same whole journal**
+breaks the reconciliation for the 3rd consecutive time, `Reconciliation.run` retries
+the whole reconciliation with `forceWhole`, settling the cached whole journal from the
+attempt that threw. Counting lives in `Reconciliation.run`'s catch, **outside** the
+transaction (an inner count would be rolled back by the outer snapshot — do not store
+it in `BolusReconciliation.settle`).
 
 **Files:**
 - Modify: `Sources/ApexCore/Bolus/BolusReconciliation.swift`
-- Test: `Tests/ApexCoreTests/Bolus/StartFaultsTests.swift` (`WholeJournalTests`)
+- Modify: `Sources/ApexCore/Pulse/Reconciliation.swift`
+- Test: `Tests/ApexCoreTests/Bolus/StartFaultsTests.swift` (`WholeJournalTests`), `Tests/ApexCoreTests/Support/Fakes.swift` (`JournalBench` helpers)
 
 **Interfaces:**
-- Consumes: `BolusReconciliation.settle(...)` existing signature; `ApexStore.state/putState/transaction` (`Sources/ApexCore/Store/ApexStore.swift`); `CodeFaultError` from `WholeJournal.check`.
-- Produces: unchanged public API. New private constants: `Self.wholeBreakLimit = 3`, state keys `"bolusJournalBreakHash"` / `"bolusJournalBreakCount"` (per serial, like `BolusCells.countKey`).
+- Consumes: `WholeJournal.check`/`settle`/`emptyTooSoon`; `ApexStore.state/putState/transaction` (`Sources/ApexCore/Store/ApexStore.swift`); `CodeFaultError` (thrown by `WholeJournal.check`).
+- Produces: `BolusReconciliation.settle(..., forceWhole: Bool = false)` (new parameter, default keeps existing callers compiling); internal `judgedWholeJournal()`, `noteWholeBreak(serial:) -> Int`, `clearWholeBreaks(serial:)`, constants `wholeBreakLimit = 3`, `breakHashKey`, `breakCountKey`; `Reconciliation.run` retry behaviour. No other public API change.
+
+Data shape used by all tests below (derived empirically against `WholeJournalDays`):
+`others` (3 records today, 0.1 U each) plus a filler of **yesterday** records
+`JournalBench.ten(minutesBeforeTwo: 900).prefix(7)` (02.11, 23:00→22:54 — outside the
+5 h acting window, so they never become rows; being yesterday makes `checkDays`
+examine today). Today's sound records sum to 0.3 U against a bolus field of
+`dayRaw: 92` (2.3 U), so the forced settle draws a `.journalMismatch` line.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -161,101 +185,188 @@ Append to `WholeJournalTests` in `StartFaultsTests.swift` (the existing
 stays untouched — a first break still throws):
 
 ```swift
-/// The same journal breaks the reconciliation again and again: at the third break the answer
-/// is what the pump holds, and the journal is taken whole as new instead of breaking for good.
-func testTheSameJournalBreakingThreeTimesIsTakenWholeAsNew() throws {
+/// The forced settle reuses the whole journal the failing attempt read: one read serves both.
+func testTheForcedSettleReusesTheWholeJournalTheFailingAttemptRead() throws {
     try bench.past(JournalBench.ten(), dayRaw: 80)
-    let tenOthers = others + JournalBench.ten(minutesBeforeTwo: 30).prefix(7)
-    bench.thenWhole(tenOthers, recordCount: BolusCells.capacity)
-    XCTAssertThrowsError(try bench.settle(tenOthers, dayRaw: 92))
+    let notOverlying = others + JournalBench.ten(minutesBeforeTwo: 900).prefix(7)
+    bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+    XCTAssertThrowsError(try bench.settle(notOverlying, dayRaw: 92))
     XCTAssertTrue(bench.rows().isEmpty)
-    // The days moved on (basal delivered meanwhile) — the bolus answer is the same one.
-    bench.thenWhole(tenOthers, recordCount: BolusCells.capacity)
-    XCTAssertThrowsError(try bench.settle(tenOthers, dayRaw: 93))
-    bench.thenWhole(tenOthers, recordCount: BolusCells.capacity)
-    XCTAssertTrue(try bench.settle(tenOthers, dayRaw: 94))
+    XCTAssertTrue(try bench.settleForced(notOverlying, dayRaw: 92))
+    XCTAssertEqual(bench.wholeReads, 1)
     XCTAssertEqual(bench.rows().count, 3)
     XCTAssertEqual(bench.rows().reduce(0.0) { $0 + $1.amountUnits }, 0.3, accuracy: 1e-9)
-    // The day's bolus field (94 steps) is not accounted by the records (12 steps): the line
-    // is drawn and told, the gate is the user's acknowledgement, not a re-pairing.
     XCTAssertTrue(bench.notices().contains { $0.kind == .journalMismatch })
 }
 
-/// A changed journal restarts the count: two breaks of one answer, then a different answer
-/// breaks twice — still not settled; its third break is the first that settles.
-func testBreaksOfAChangedJournalRestartTheCount() throws {
+/// Through the production path: two breaks throw and keep nothing, the third identical
+/// break settles — the days moved on meanwhile, the bolus journal is the same one.
+func testTheThirdIdenticalBreakThroughReconciliationSettles() throws {
     try bench.past(JournalBench.ten(), dayRaw: 80)
-    let first = others + JournalBench.ten(minutesBeforeTwo: 30).prefix(7)
-    let second = [at(9, 12), at(7, 12), at(5, 12)] + JournalBench.ten(minutesBeforeTwo: 30).prefix(7)
-    bench.thenWhole(first, recordCount: BolusCells.capacity)
-    XCTAssertThrowsError(try bench.settle(first, dayRaw: 92))
-    bench.thenWhole(first, recordCount: BolusCells.capacity)
-    XCTAssertThrowsError(try bench.settle(first, dayRaw: 92))
-    bench.thenWhole(second, recordCount: BolusCells.capacity)
-    XCTAssertThrowsError(try bench.settle(second, dayRaw: 92))
-    bench.thenWhole(second, recordCount: BolusCells.capacity)
-    XCTAssertThrowsError(try bench.settle(second, dayRaw: 92))
-    bench.thenWhole(second, recordCount: BolusCells.capacity)
-    XCTAssertTrue(try bench.settle(second, dayRaw: 92))
+    let notOverlying = others + JournalBench.ten(minutesBeforeTwo: 900).prefix(7)
+    bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+    XCTAssertThrowsError(try bench.reconcile(notOverlying, dayRaw: 92))
+    bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+    XCTAssertThrowsError(try bench.reconcile(notOverlying, dayRaw: 93))
+    bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+    XCTAssertTrue(try bench.reconcile(notOverlying, dayRaw: 94))
     XCTAssertEqual(bench.rows().count, 3)
-    XCTAssertEqual(bench.rows().reduce(0.0) { $0 + $1.amountUnits }, 0.9, accuracy: 1e-9)
+    XCTAssertEqual(bench.rows().reduce(0.0) { $0 + $1.amountUnits }, 0.3, accuracy: 1e-9)
+    XCTAssertTrue(bench.notices().contains { $0.kind == .journalMismatch })
+    XCTAssertNil(bench.store.state(bench.serial, BolusReconciliation.breakCountKey))
+}
+
+/// The incremental answer stays the same but the older records of the whole journal
+/// changed: the count restarts, only the third break of the new journal settles.
+func testAChangedWholeJournalRestartsTheCount() throws {
+    try bench.past(JournalBench.ten(), dayRaw: 80)
+    let first = others + JournalBench.ten(minutesBeforeTwo: 900).prefix(7)
+    let second = others + JournalBench.ten(minutesBeforeTwo: 900, raw: 12).prefix(7)
+    for _ in 0..<2 {
+        bench.thenWhole(first, recordCount: BolusCells.capacity)
+        XCTAssertThrowsError(try bench.reconcile(first, dayRaw: 92))
+    }
+    for _ in 0..<2 {
+        bench.thenWhole(second, recordCount: BolusCells.capacity)
+        XCTAssertThrowsError(try bench.reconcile(first, dayRaw: 92))
+    }
+    bench.thenWhole(second, recordCount: BolusCells.capacity)
+    XCTAssertTrue(try bench.reconcile(first, dayRaw: 92))
+    XCTAssertEqual(bench.rows().count, 3)
+}
+
+/// A reconciliation that succeeds again clears the count.
+func testASuccessfulReconciliationClearsTheCount() throws {
+    try bench.past(JournalBench.ten(), dayRaw: 80)
+    let notOverlying = others + JournalBench.ten(minutesBeforeTwo: 900).prefix(7)
+    for _ in 0..<2 {
+        bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+        XCTAssertThrowsError(try bench.reconcile(notOverlying, dayRaw: 92))
+    }
+    XCTAssertTrue(try bench.reconcile([at(0, 20)] + JournalBench.ten().prefix(9), dayRaw: 100))  // field moved 20 steps = the record's 0.5 U
+    bench.clearWritten()
+    for _ in 0..<2 {
+        bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+        XCTAssertThrowsError(try bench.reconcile(notOverlying, dayRaw: 92))
+    }
+    bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+    XCTAssertTrue(try bench.reconcile(notOverlying, dayRaw: 92))
+}
+
+/// The count is kept in the store outside the failed transaction: fresh reconciler
+/// instances over the same store (an app restart) continue the count, and the third
+/// break settles with the whole journal read by that attempt.
+func testTheCountSurvivesFreshInstancesOverTheSameStore() throws {
+    try bench.past(JournalBench.ten(), dayRaw: 80)
+    let notOverlying = others + JournalBench.ten(minutesBeforeTwo: 900).prefix(7)
+    for _ in 0..<2 {
+        bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+        XCTAssertThrowsError(try bench.reconcile(notOverlying, dayRaw: 92))
+    }
+    XCTAssertEqual(bench.store.state(bench.serial, BolusReconciliation.breakCountKey), "2")
+    bench.thenWhole(notOverlying, recordCount: BolusCells.capacity)
+    XCTAssertTrue(try bench.reconcileFresh(notOverlying, dayRaw: 94))
+    XCTAssertNil(bench.store.state(bench.serial, BolusReconciliation.breakCountKey))
 }
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
 Run: `swift test --filter WholeJournalTests`
-Expected: FAIL — third identical settle still throws `CodeFaultError`.
+Expected: FAIL to compile (`settleForced`, `reconcile`, `reconcileFresh`, `forceWhole` do not exist yet).
 
-- [ ] **Step 3: Implement the break counter in `BolusReconciliation`**
+- [ ] **Step 3: `BolusReconciliation` — judged-whole cache and break helpers**
 
 In `Sources/ApexCore/Bolus/BolusReconciliation.swift`:
 
-1. Add constants next to the other statics:
-   `private static let wholeBreakLimit = 3`,
-   `private static let breakHashKey = "bolusJournalBreakHash"`,
-   `private static let breakCountKey = "bolusJournalBreakCount"`.
-2. Add a `forceWhole: Bool = false` parameter to the private `settleRows(...)`. In the
-   whole-journal branch keep `emptyTooSoon` unconditional, and guard the throw:
-   `if !forceWhole { try table.check(journal, whole, offsetMs: offsetMs) }`.
-3. Rework the public `settle(...)` (the one wrapping `store.transaction`) into do/catch:
+1. Add internal constants: `static let wholeBreakLimit = 3`,
+   `static let breakHashKey = "bolusJournalBreakHash"`,
+   `static let breakCountKey = "bolusJournalBreakCount"`.
+2. Add a lock-guarded cache of the last whole journal read in `settleRows`
+   (`NSLock` + private var), exposed internally as `judgedWholeJournal()`. Set it
+   immediately after every successful `table.read(serial)` in `settleRows`.
+3. Add `forceWhole: Bool = false` to `settle(...)` and to the private `settleRows(...)`.
+   In `settleRows`' whole-journal branch: when `forceWhole` and a judged whole is
+   cached, use the cache and do **not** call `table.read` again; otherwise read as
+   today (and cache). Keep `emptyTooSoon` unconditional; guard the throw with
+   `if !forceWhole { try table.check(...) }`.
+4. Add internal helpers (their own `store.transaction` each, errors logged and swallowed
+   as documented):
+   - `wholeBreakHash(_ whole:) -> String`: FNV-1a 64-bit over `recordCount` and every
+     `entry.frame.raw` byte; hex string.
+   - `noteWholeBreak(serial:) -> Int`: guard `let whole = judgedWholeJournal()` else
+     return `0`; read stored hash/count; new count is `storedHash == hash ? stored + 1 : 1`;
+     persist both keys; return the new count. On store error return `0`.
+   - `clearWholeBreaks(serial:)`: persist `nil` for both keys.
+   A nil settle (no throw) never calls these — the count stands.
+
+- [ ] **Step 4: `Reconciliation.run` — count outside the transaction, retry forced**
+
+In `Sources/ApexCore/Pulse/Reconciliation.swift`: thread `forceWhole` through the
+private `settle` into `bolusReconciliation.settle(..., forceWhole:)`, and rework `run`:
 
 ```swift
 do {
-    let settled = try store.transaction { try settleRows(..., forceWhole: false) }
-    clearWholeBreaks(serial)
-    return settled
+    let result = try store.transaction { try settle(serial, picture, offsetMs: offsetMs, withPeriod: withPeriod, forceWhole: false) }
+    bolusReconciliation.clearWholeBreaks(serial)
+    for write in result.told { carrier.carry(write, serial: serial) }
+    return result
 } catch let fault as CodeFaultError {
-    let hash = Self.breakHash(answer)
-    let count = noteWholeBreak(serial, hash: hash)
-    guard count >= Self.wholeBreakLimit else { throw fault }
+    let count = bolusReconciliation.noteWholeBreak(serial)
+    guard count >= BolusReconciliation.wholeBreakLimit else { throw fault }
     log.warn("Apex: the bolus journal broke the reconciliation \(count) times with the same records: it is taken whole as new")
-    clearWholeBreaks(serial)
-    return try store.transaction { try settleRows(..., forceWhole: true) }
+    bolusReconciliation.clearWholeBreaks(serial)
+    let result = try store.transaction { try settle(serial, picture, offsetMs: offsetMs, withPeriod: withPeriod, forceWhole: true) }
+    for write in result.told { carrier.carry(write, serial: serial) }
+    return result
 }
 ```
 
-   `noteWholeBreak` persists in **its own** `store.transaction` (the failed transaction
-   rolled back): read `state(serial, breakHashKey)`/`breakCountKey`; new count is
-   `storedHash == hash ? storedCount + 1 : 1`; write both keys; on any store error, log a
-   warn and return `1` (never force on an unpersisted count). `clearWholeBreaks` writes
-   nil to both keys in its own transaction, ignoring errors.
-4. `breakHash(_:)`: FNV-1a 64-bit over `answer.recordCount` and every
-   `entry.frame.raw` byte of the **incremental bolus answer only** (never the days
-   answer), returned as a hex string. Pure function, no store access.
+Errors that are not the whole-journal `CodeFaultError` (no judged whole cached)
+rethrow from `noteWholeBreak` returning `0` — never forced.
 
-- [ ] **Step 4: Run the tests**
+- [ ] **Step 5: `JournalBench` helpers in `Fakes.swift`**
+
+Add, mirroring the existing `settleWith` (including `keepReconciled` only on success):
+- `settleForced(_:dayRaw:nowMs:recordCount:)` calling `journal.settle(..., forceWhole: true)`.
+- `reconcile(_:dayRaw:)` and `reconcileFresh(_:dayRaw:)`: build one `Reconciliation`
+  (lazy instance for `reconcile`, a fresh one per call for `reconcileFresh`) over the
+  bench's store/log/carrier/history/preferences, reusing the bench's `journal`
+  `BolusReconciliation` for `reconcile` and a new one over the same read-whole queue
+  for `reconcileFresh`. Construct the remaining collaborators by mirroring
+  `ApexDriver`'s own wiring (`Sources/ApexCore/ApexDriver.swift`, the
+  `TbrReconciliation`/`BasalPeriodKeeper`/`RunningBolus` constructions): `ApexManager`
+  over a `TestLink` (verify its initializer at `ApexManager.swift:20`), `TestTime`,
+  `CollectingNotifier`, and the `ApexBolusDelivery` fake used by `BolusCommandTests`.
+  The picture per call:
+
+```swift
+PumpPicture(
+    heartbeatAtMs: nowMs,
+    status: ApexPumpState.StatusCard(status: deliveryStatus(), raw: [], readAtMs: nowMs, settings: nil),
+    boluses: JournalRead(Self.answerOf(answer), repeatedBroken: false),
+    bolusGate: BolusGate.Decision(true, "test"),
+    days: JournalRead(Self.days(bolusRaw: dayRaw), repeatedBroken: false),
+    tbr: nil,
+    tbrGate: TbrGate.Decision(false, "test"),
+    readAtMs: nowMs, start: false
+)
+```
+
+  Return `result.succeeded` from `run(serial, picture, offsetMs: 0)`.
+
+- [ ] **Step 6: Run the tests**
 
 Run: `swift test --filter WholeJournalTests`
-Expected: PASS (new tests + the pre-existing single-break throw test).
+Expected: PASS (all five new tests + the pre-existing single-break throw test).
 
-- [ ] **Step 5: Run the full core suite, then commit**
+- [ ] **Step 7: Run the full core suite, then commit**
 
 Run: `swift test`
 Expected: PASS.
 
 ```bash
-git add Sources/ApexCore/Bolus/BolusReconciliation.swift Tests/ApexCoreTests/Bolus/StartFaultsTests.swift
+git add Sources/ApexCore/Bolus/BolusReconciliation.swift Sources/ApexCore/Pulse/Reconciliation.swift Tests/ApexCoreTests/Bolus/StartFaultsTests.swift Tests/ApexCoreTests/Support/Fakes.swift
 git commit -m "fix(core): take a journal that broke reconciliation three times whole as new"
 ```
 
@@ -270,19 +381,44 @@ otherwise `.private` exactly as today. A pump-screen toggle exposes the opt-in.
 - Modify: `Sources/ApexCore/Trace/ApexTrace.swift` (`event` sends via `log.trace`)
 - Modify: `ApexKit/ApexPumpManagerState.swift` (`ApexManagerLog.trace` override + `tracePublic` flag; `ApexManagerState.tracePublicInLog` persisted field, decode default `false`)
 - Modify: `ApexKit/ApexPumpManager.swift` (wire `log.tracePublic` from settings at init and in `settings.onChange` inside `wire()`)
-- Modify: `ApexKitUI/ApexPumpScreen.swift` (toggle mirroring the `alarmDuration` binding pattern)
+- Modify: `ApexKitUI/ApexPumpScreen.swift` (toggle mirroring the `heartbeatPeriod` binding pattern)
+- Modify: `Sources/ApexCore/Manager/ApexManager.swift` (drop serial fields from the `pump_changed` trace event)
 - Test: `Tests/ApexCoreTests/Pulse/SmallRulesTests.swift`, `Tests/ApexCoreTests/Support/Fakes.swift`, `ApexKitTests/ApexManagerStateTests.swift`
 
 **Interfaces:**
 - Consumes: `ApexLog` protocol; `ApexManagerState` coding-keys pattern (`decodeIfPresent ?? default`); `ApexPumpScreen` model/settings pattern (`pumpManager.settings.update { $0... }`).
 - Produces: `ApexLog.trace(_:)`, `ApexManagerLog.tracePublic: Bool`, `ApexManagerState.tracePublicInLog: Bool` (default `false`).
 
-- [ ] **Step 1: Audit trace events for secrets**
+- [ ] **Step 1: Audit trace events for secrets (multiline-aware), apply the enumerated redactions**
 
-Run: `grep -rn "trace.event" Sources/ApexCore ApexKit | grep -i "serial\|password\|reservoir"`
-Expected: no matches. If any field carries a secret or dose/reservoir amount, stop and
-remove/redact that field in this task before proceeding (the opt-in must not change what
-is acceptable to emit).
+Trace-event field lists span lines, so a single-line grep is blind. Enumerate them:
+
+```bash
+python3 - <<'PYEOF_INNER'
+import re, pathlib
+for root in ["Sources/ApexCore", "ApexKit", "ApexKitUI"]:
+    for f in pathlib.Path(root).rglob("*.swift"):
+        text = f.read_text(errors="replace")
+        for m in re.finditer(r"trace\.event\((?:[^()]|\([^()]*\))*\)", text, re.S):
+            body = m.group(0)
+            if re.search(r"serial|password|address|reservoir", body, re.I):
+                print(f, repr(body[:220]))
+PYEOF_INNER
+```
+
+Known hits to disposition (verified against the base; re-confirm in this step):
+- `pump_changed` serials (`Sources/ApexCore/Manager/ApexManager.swift`, `["was": pumpState.serialNumber, "now": serial]`):
+  **remove both fields** (keep the event with `["reason": "serial_changed"]`). The exporter
+  redactor masks serials in Trio logs, but trace lines must be safe standalone.
+- Reservoir fields (e.g. `picture` in `PictureReport.swift`, `bolus_row_out_of_bounds` /
+  `bolus_days_out_of_bounds` in `BolusReconciliation.swift`): **keep**, by policy — reservoir
+  values already appear in every Trio export (`Trio [Pump] Reservoir …` lines) and are not
+  secrets. Record this in the commit body.
+- `sessionOpen(reason)` call sites (e.g. `ApexBluetoothLink.swift`): list every reason string;
+  a reason carrying a peripheral name/serial/address must be replaced by a fixed token.
+- Any `password`/`btPassword` field anywhere: stop the task and report — the opt-in must not
+  change what is acceptable to emit, and removing a field from the trace format may need a
+  `ApexTrace.version` bump (check the pinning tests first).
 
 - [ ] **Step 2: Write the failing core test**
 
@@ -336,13 +472,18 @@ In `ApexKit/ApexPumpManagerState.swift`:
 ```swift
 func trace(_ message: String) {
     if tracePublic {
-        system.info("\(message, privacy: .public)")
+        system.notice("\(message, privacy: .public)")
     } else {
         system.info("\(message, privacy: .private)")
     }
     keep("I", message)
 }
 ```
+
+Notice level for the public branch: the export reads the OSLog store for the current
+process, and info-level lines are not reliably persisted there across a multi-day window
+(the 2026-12-14 export contains zero `APXT|` lines even though the trace defaults on —
+whether `traceEnabled` was on is unverified, hence Step 9's capture check).
 
 - `ApexManagerState`: add `var tracePublicInLog = false`, coding key `tracePublicInLog`,
   decode `try c.decodeIfPresent(Bool.self, forKey: .tracePublicInLog) ?? false`, encode it
@@ -358,25 +499,38 @@ inside the existing `settings.onChange` closure in `wire()`.
 In `ApexKitTests/ApexManagerStateTests.swift` add:
 1. decoding the existing fixture JSON (no `tracePublicInLog` key) yields `false`;
 2. round-trip: set `true`, encode, decode, still `true`.
-Run: `xcodebuild -project ApexKit.xcodeproj -list` to confirm the `ApexKitTests` scheme name,
-then `xcodebuild -project ApexKit.xcodeproj -scheme ApexKitTests -destination 'platform=iOS Simulator,name=iPhone 17' test`
+Run: `xcodebuild -project ApexKit.xcodeproj -list` (expect an autogenerated `ApexKitTests`
+scheme; there is no checked-in shared scheme for it), then
+`xcodebuild -project ApexKit.xcodeproj -scheme ApexKitTests -destination 'platform=iOS Simulator,name=iPhone 17' test`
 Expected: PASS.
 
 - [ ] **Step 8: Pump-screen toggle**
 
-In `ApexKitUI/ApexPumpScreen.swift`, mirror the `alarmDuration` computed property and its
-settings-row binding: add a model accessor for `tracePublicInLog` backed by
-`pumpManager.settings.state` / `settings.update { $0.tracePublicInLog = value }`, and a
-`Toggle("Readable trace in exported log", ...)` in the same settings section as the
-heartbeat-period picker (~line 784). Literal English label, matching neighbouring rows.
+`tracePublicInLog` is manager state, not a pump setting — mirror `heartbeatPeriod`, not
+`alarmDuration`: add `@Published var tracePublicInLog: Bool` to the screen model,
+initialized in its `init` from `pumpManager.settings.state.tracePublicInLog` (next to the
+`heartbeatPeriod` initialization) with a setter doing
+`pumpManager.settings.update { $0.tracePublicInLog = value }` (mirror `setHeartbeatPeriod`).
+The `@Published` assignment in `init` is load-bearing: the screen's refresh timer only
+publishes changed values, so a plain computed accessor would not refresh. Add
+`Toggle("Readable trace in exported log", isOn: $model.tracePublicInLog)` in the same
+settings section as the heartbeat-period picker. Literal English label, matching
+neighbouring rows. The existing `settings.onChange` wiring (Task 3 Step 6) pushes the
+value into `log.tracePublic`.
 
-- [ ] **Step 9: Full verification, then commit (two commits: core+adapter, UI)**
+- [ ] **Step 9: Full verification incl. end-to-end capture, then commit (two commits: core+adapter, UI)**
 
 Run: `swift test` and the `ApexCoreTests` + `ApexKitTests` xcodebuild commands above.
-Expected: PASS.
+Expected: PASS. Then the capture check the Dec-14 export makes necessary: on a device or
+simulator running the Trio harness, enable the toggle (and confirm `traceEnabled` is on in
+the pump state), let one heartbeat run, export the log, and verify
+`grep -c "APXT|" <export>` is greater than 0 and trace lines are not `<private>`.
+If the count is still 0, stop: the capture level/store, not privacy, is the blocker —
+report which (`OSLogCapture` scope/level) before merging. Record the observed counts in
+the commit body.
 
 ```bash
-git add Sources/ApexCore/Host/ApexLog.swift Sources/ApexCore/Trace/ApexTrace.swift ApexKit/ApexPumpManagerState.swift ApexKit/ApexPumpManager.swift Tests/ApexCoreTests/Pulse/SmallRulesTests.swift Tests/ApexCoreTests/Support/Fakes.swift ApexKitTests/ApexManagerStateTests.swift
+git add Sources/ApexCore/Host/ApexLog.swift Sources/ApexCore/Trace/ApexTrace.swift Sources/ApexCore/Manager/ApexManager.swift ApexKit/ApexPumpManagerState.swift ApexKit/ApexPumpManager.swift Tests/ApexCoreTests/Pulse/SmallRulesTests.swift Tests/ApexCoreTests/Support/Fakes.swift ApexKitTests/ApexManagerStateTests.swift
 git commit -m "feat: log the APXT trace readably only on opt-in"
 git add ApexKitUI/ApexPumpScreen.swift
 git commit -m "feat(ui): add the readable-trace toggle to the pump screen"
@@ -394,10 +548,11 @@ git commit -m "feat(ui): add the readable-trace toggle to the pump screen"
 
 - [ ] **Step 1: Add Apex to the parity test**
 
-In `BasalRoundingDriverParityTests`, add `import ApexKit` if absent (match
-`ApexPumpAlarmTests.swift` imports) and add the argument
-`("Apex TruCare III", ApexPumpManager.onboardingSupportedBasalRates)` to the existing
-`arguments:` list.
+In `BasalRoundingDriverParityTests` there are **three** table lists — the two
+`@Test(arguments:)` lists and `tablesNormaliseCleanly`. Add
+`("Apex TruCare III", ApexPumpManager.onboardingSupportedBasalRates)` to **all three**
+(the second list is the handed-over-`Double` identity `performBasal` relies on).
+Add `import ApexKit` if absent (match `ApexPumpAlarmTests.swift` imports).
 
 - [ ] **Step 2: Run the parity test**
 
@@ -421,9 +576,17 @@ Keep the enacted value and call exactly as they are.
 - [ ] **Step 4: Verify and commit (Trio repo, apex-kit branch)**
 
 Run: the Step 2 command plus `-only-testing:TrioTests/RoundBasalTests`.
-Expected: PASS. If no iOS Simulator is available in the environment, fall back to the bench
-build command in `AGENTS.md` (Release, `generic/platform=iOS`, unsigned) as a compile check
-and state that in the commit/PR description.
+Expected: PASS. If no iOS Simulator is available, fall back to a compile-only bench build
+(`AGENTS.md` is not present on this branch; the command from the main checkout is):
+
+```bash
+CI=true xcodebuild build -workspace Trio.xcworkspace -scheme Trio -configuration Release \
+  -destination 'generic/platform=iOS' -derivedDataPath "$HOME/Library/Developer/Xcode/DerivedData/Trio-bench" \
+  -skipPackagePluginValidation -skipMacroValidation -quiet \
+  COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM=""
+```
+
+State in the commit/PR description if the fallback was used.
 
 ```bash
 git add Trio/Sources/APS/APSManager.swift TrioTests/BasalRoundingDriverParityTests.swift
@@ -444,10 +607,18 @@ Mirror `Docs/2026-12-09-seven-day-log-observations.md`: header (window, builds t
 `90d956f`/`aa87ff6`/bench `e7b25bf`/`27bdcf0` with Trio commits, environment), then per-build
 findings with the counts from the spec evidence: rate-warning split by build (29/51 false →
 0), 91 recovered `no answer to read 0x00`, the 2026-12-14 03:25 CodeFault sequence and its
-operator-assisted recovery, bench segment purpose, and a "Dec-09 items, verified" section
+operator-assisted recovery, bench segment purpose, the single-incident clusters the Dec-09
+doc already established that recurred or matter here (partial bolus with missing completion
+frame 07.12 20:03 — delivered in full; pump-refused bolus 0x12 07.12 22:57; daily-statistics
+read not taken 08.12 12:32; link lost on Status V1 read 11.12 10:00; control 0x33 not sent
+11.12 12:16; off-grid heartbeat miss 11.12 18:03; bolus history 6/10 missing with a foreign
+answer on the link 12.12 19:35; suspend/resume cycles on 07/09/11/14.12), and a "Dec-09
+items, verified" section
 (rate fix verified in field; false-short fix present since `274e24f` but never triggered;
 APXT export mapping present but trace `<private>` until the opt-in lands; link-aware reads
-`7230fcc` behaved). End with the same bottom-line style as the Dec-09 doc.
+`7230fcc` behaved). If cycle counts are quoted, define the metric inline (`Trio [Pump] Pump status:` lines per
+build: 685 / 1057 / 14 / 205) rather than calling them pump cycles. End with the same
+bottom-line style as the Dec-09 doc.
 
 - [ ] **Step 2: Update `Docs/status.md`**
 
