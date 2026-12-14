@@ -91,6 +91,7 @@ final class CollectingLog: ApexLog {
     func info(_ message: String) { lines.append("I " + message) }
     func warn(_ message: String) { lines.append("W " + message) }
     func error(_ message: String) { lines.append("E " + message) }
+    func trace(_ message: String) { lines.append("I " + message) }
 
     /// The names of the trace events written so far, in order.
     func tracedEvents() -> [String] {

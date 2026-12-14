@@ -366,6 +366,27 @@ final class HeartbeatOverdueTests: XCTestCase {
     }
 }
 
+final class ApexTraceChannelTests: XCTestCase {
+
+    func testTraceEventsGoThroughTheTraceChannel() {
+        final class SpyLog: ApexLog {
+            var infos: [String] = []
+            var traces: [String] = []
+            func debug(_ message: String) {}
+            func info(_ message: String) { infos.append(message) }
+            func warn(_ message: String) {}
+            func error(_ message: String) {}
+            func trace(_ message: String) { traces.append(message) }
+        }
+        let log = SpyLog()
+        let trace = ApexTrace(log, TestPreferences(), TestTime())
+        trace.event(.sess, "open", ["reason": "test"])
+        XCTAssertEqual(log.traces.count, 1)
+        XCTAssertTrue(log.traces[0].contains("APXT|"))
+        XCTAssertTrue(log.infos.isEmpty)
+    }
+}
+
 final class ReadAgainTests: XCTestCase {
 
     private var notWorking: [String] = []

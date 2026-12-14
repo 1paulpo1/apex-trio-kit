@@ -109,6 +109,19 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertEqual(decoded, state)
     }
 
+    func testTracePublicInLogDefaultsToFalseWithoutTheKey() throws {
+        let json = #"{"serialNumber":"12345678","traceEnabled":true}"#
+        let state = try XCTUnwrap(managerState(rawJSON: json))
+        XCTAssertFalse(state.tracePublicInLog)
+    }
+
+    func testTracePublicInLogRoundTrips() throws {
+        var state = ApexManagerState()
+        state.tracePublicInLog = true
+        let decoded = try XCTUnwrap(ApexManagerState(rawState: state.rawState))
+        XCTAssertTrue(decoded.tracePublicInLog)
+    }
+
     func testAFutureSchemaIsRejectedRatherThanOverwritten() {
         let json = #"{"schemaVersion":99,"serialNumber":"12345678"}"#
         XCTAssertNil(managerState(rawJSON: json))

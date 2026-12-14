@@ -5,6 +5,12 @@ public protocol ApexLog: AnyObject {
     func info(_ message: String)
     func warn(_ message: String)
     func error(_ message: String)
+    func trace(_ message: String)
+}
+
+public extension ApexLog {
+
+    func trace(_ message: String) { info(message) }
 }
 
 /// A log that drops every line.

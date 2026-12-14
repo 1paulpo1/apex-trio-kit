@@ -78,7 +78,7 @@ public final class ApexTrace {
         if !fields.isEmpty {
             body += "|" + fields.map { "\(Self.clean($0.key))=\(Self.clean($0.value))" }.joined(separator: " ")
         }
-        log.info(body)
+        log.trace(body)
     }
 
     /// Begin a connection, counted from the asking: failing to connect is part of what it costs.

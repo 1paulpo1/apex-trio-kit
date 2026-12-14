@@ -79,6 +79,7 @@ struct ApexManagerState: Codable, Equatable {
     var heartbeatPeriod = ApexConst.heartbeatPeriodDefault
     var alarmDuration = ApexSettings.alarmDurationNormal
     var traceEnabled = true
+    var tracePublicInLog = false
     var pumpRegisteredAtMs = 0
     var maxBolusUnits = 0.0
     var maxBasalRate = 0.0
@@ -107,7 +108,7 @@ struct ApexManagerState: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, serialNumber, pumpAddress, btPassword, btPasswordAlternate
-        case heartbeatPeriod, alarmDuration, traceEnabled, pumpRegisteredAtMs
+        case heartbeatPeriod, alarmDuration, traceEnabled, tracePublicInLog, pumpRegisteredAtMs
         case maxBolusUnits, maxBasalRate, limitsKnown, insulinType, onboarded
         case rows, runningTbr, accountOpen, activePumpAlarmCodes
     }
@@ -131,6 +132,7 @@ struct ApexManagerState: Codable, Equatable {
         heartbeatPeriod = try c.decodeIfPresent(Int.self, forKey: .heartbeatPeriod) ?? ApexConst.heartbeatPeriodDefault
         alarmDuration = try c.decodeIfPresent(Int.self, forKey: .alarmDuration) ?? ApexSettings.alarmDurationNormal
         traceEnabled = try c.decodeIfPresent(Bool.self, forKey: .traceEnabled) ?? true
+        tracePublicInLog = try c.decodeIfPresent(Bool.self, forKey: .tracePublicInLog) ?? false
         pumpRegisteredAtMs = try c.decodeIfPresent(Int.self, forKey: .pumpRegisteredAtMs) ?? 0
         maxBolusUnits = try c.decodeIfPresent(Double.self, forKey: .maxBolusUnits) ?? 0
         maxBasalRate = try c.decodeIfPresent(Double.self, forKey: .maxBasalRate) ?? 0
@@ -156,6 +158,7 @@ struct ApexManagerState: Codable, Equatable {
         try c.encode(heartbeatPeriod, forKey: .heartbeatPeriod)
         try c.encode(alarmDuration, forKey: .alarmDuration)
         try c.encode(traceEnabled, forKey: .traceEnabled)
+        try c.encode(tracePublicInLog, forKey: .tracePublicInLog)
         try c.encode(pumpRegisteredAtMs, forKey: .pumpRegisteredAtMs)
         try c.encode(maxBolusUnits, forKey: .maxBolusUnits)
         try c.encode(maxBasalRate, forKey: .maxBasalRate)
@@ -433,6 +436,8 @@ final class ApexManagerLog: ApexLog {
     /// Called with every warning and error, for the app's own device log.
     var onProblem: ((String) -> Void)?
 
+    var tracePublic = false
+
     /// The last lines, oldest first.
     var lines: [String] {
         lock.lock()
@@ -459,6 +464,15 @@ final class ApexManagerLog: ApexLog {
 
     func info(_ message: String) {
         system.info("\(message, privacy: .private)")
+        keep("I", message)
+    }
+
+    func trace(_ message: String) {
+        if tracePublic {
+            system.notice("\(message, privacy: .public)")
+        } else {
+            system.info("\(message, privacy: .private)")
+        }
         keep("I", message)
     }
 
