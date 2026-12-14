@@ -8,7 +8,11 @@ final class ApexPumpScreenModelTests: XCTestCase {
     func testReadingUnchangedStatePublishesNothing() {
         let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
         let model = ApexPumpScreenModel(manager)
-        defer { model.close() }
+        // Two `open()` calls below, so close twice to balance them and stop the timer.
+        defer {
+            model.close()
+            model.close()
+        }
 
         var publications = 0
         let cancellable = model.objectWillChange.sink { publications += 1 }

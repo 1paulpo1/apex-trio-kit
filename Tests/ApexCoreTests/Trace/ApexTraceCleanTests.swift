@@ -11,6 +11,13 @@ final class ApexTraceCleanTests: XCTestCase {
         XCTAssertEqual(ApexTrace.clean("read_0x12"), "read_0x12")
     }
 
+    /// Scalar-wise: each of CR and LF becomes its own underscore, and a combining mark is kept as-is.
+    func testCleanIsScalarWiseForLineEndingsAndCombiningMarks() {
+        XCTAssertEqual(ApexTrace.clean("a\r\nb"), "a__b")
+        XCTAssertEqual(ApexTrace.clean(" \u{0301}x"), "_\u{0301}x")
+        XCTAssertEqual(ApexTrace.clean("a\u{0301}"), "a\u{0301}")
+    }
+
     func testNothingAndEmptyReadAsADash() {
         XCTAssertEqual(ApexTrace.clean(nil), "-")
         XCTAssertEqual(ApexTrace.clean(""), "-")

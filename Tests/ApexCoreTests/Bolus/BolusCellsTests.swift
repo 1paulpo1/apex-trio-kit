@@ -396,6 +396,10 @@ final class BolusCellsTests: XCTestCase {
 
         let action = BolusAccount(store, serial).commandAccepted(acceptedAtMs: tenOClock * 1000 + 5_000, units: 0.5, type: "SMB").action
         cells.settled([BolusCells.Filled(seq: 4, actionId: action.id, units: 0.5, atMs: action.acceptedAtMs, faulty: false, inHost: true)])
+        // Immediately after `settled`, before any `take`: this same instance already reads the settled
+        // state. Mutation-isolating the invalidation line would need a counting store wrapper — not worth it.
+        XCTAssertEqual(cells.keptFrames()?.count, 4)
+        XCTAssertEqual(Set(cells.keys().keys), [1, 2, 3, 4])
         XCTAssertEqual(try XCTUnwrap(cells.take(answer, offsetMs: 0, nowMs: nowMs)).records.count, 0)
         XCTAssertEqual(cells.keptFrames()?.count, 4)
 
