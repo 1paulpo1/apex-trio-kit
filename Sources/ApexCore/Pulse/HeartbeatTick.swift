@@ -83,16 +83,16 @@ public final class HeartbeatTick: ApexHeartbeatAnswering {
         // Until the first reconciliation since the app started succeeds nothing else is done: the clock waits for the heartbeat after it.
         // A clock write closes a period: everything before it is read and settled first.
         let clockDue = startDone ? pumpClock.dueReason(serial, storedOffsetMs: offsetMs) : nil
-        let readAll: PictureReader.ReadAll?
-        if !startDone {
-            readAll = .start
-        } else if codeFault.standing {
-            readAll = .again
-        } else if clockDue != nil {
-            readAll = .clock
-        } else {
-            readAll = nil
-        }
+        let readAll: PictureReader.ReadAll? =
+            if !startDone {
+                .start
+            } else if codeFault.standing {
+                .again
+            } else if clockDue != nil {
+                .clock
+            } else {
+                nil
+            }
         // A reconciliation broken on an error of the code keeps nothing, and the pump answered.
         return codeFault.guarded(broken: true, picture: { picture }) {
             guard let result = try reconcile(atMs: heartbeatAtMs, serial, card, readAll, offsetMs: offsetMs, heartbeat: true) else { return false }

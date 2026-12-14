@@ -23,7 +23,7 @@ extension ApexPumpManager {
     /// Pair the pump found at `address`, as a transaction: the values a pairing writes are kept only
     /// when the pump answers, cancelled or unanswered ones are rolled back to the snapshot.
     /// `done` gets nil when the pump answered, else why it did not; it is called on the main queue
-    /// (from `cancelPairing`, on the caller's queue), exactly once.
+    /// (from `cancelPairing`, on the caller's queue), exactly once. Serial, main-queue calls only.
     func pair(address: String, serial: String, password: String, insulin: InsulinType?, done: @escaping (String?) -> Void) {
         // A pairing already in progress settles first, through the cancel path: its `done` is
         // answered once and its snapshot is rolled back, so the snapshot taken below is the

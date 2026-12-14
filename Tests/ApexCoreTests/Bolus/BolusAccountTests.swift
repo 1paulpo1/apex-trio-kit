@@ -59,7 +59,7 @@ final class BolusAccountTests: XCTestCase {
         let acceptedAt = tenOClock * 1000 + 17_000
         let accepted = account.commandAccepted(acceptedAtMs: acceptedAt, units: 1.0, type: "NORMAL")
         XCTAssertEqual(accepted.action.journalTopSeq, 3)
-        XCTAssertEqual(accepted.row, HostWrite.EarlyBolus(tempId: acceptedAt, timestampMs: acceptedAt, amountUnits: 1.0, type: "NORMAL"))
+        XCTAssertEqual(accepted.row, HostWrite.EarlyBolus(tempId: acceptedAt, timestampMs: acceptedAt, amountUnits: 1.0, type: "NORMAL", slowSpeed: true))
         XCTAssertTrue(accepted.action.seenNothing)
         XCTAssertFalse(accepted.action.lastWordSeen)
     }
@@ -77,6 +77,31 @@ final class BolusAccountTests: XCTestCase {
         XCTAssertEqual(kept.frames, 7)
         XCTAssertTrue(kept.cancelPressed && kept.cancelAccepted && !kept.completed)
         XCTAssertTrue(kept.lastWordSeen)
+    }
+
+    func testProgressFramesDoNotPersistTheStoreButFinishedPersistsOnceWithTheFinalDose() throws {
+        let store = MemoryStore()
+        var keptCount = 0
+        store.onKept = { _ in keptCount += 1 }
+        let account = BolusAccount(store, serial)
+        let action = account.commandAccepted(acceptedAtMs: tenOClock * 1000, units: 1.0, type: "NORMAL").action
+        XCTAssertEqual(keptCount, 1, "commandAccepted persists as before")
+        keptCount = 0
+
+        var running = account.progress(action, seenUnits: 0.2)
+        running = account.progress(running, seenUnits: 0.5)
+        running = account.progress(running, seenUnits: 0.8)
+        XCTAssertEqual(keptCount, 0)
+        XCTAssertEqual(try XCTUnwrap(store.cells(serial).first?.action?.seenUnits), 0.8, accuracy: 1e-9)
+
+        let ended = account.finished(
+            running, reportedUnits: 0.85, frames: 5, cancelPressed: false, cancelAccepted: false, completed: true
+        )
+        XCTAssertEqual(keptCount, 1)
+        let kept = try XCTUnwrap(store.cells(serial).first?.action)
+        XCTAssertEqual(kept, ended)
+        XCTAssertEqual(try XCTUnwrap(kept.seenUnits), 0.85, accuracy: 1e-9)
+        XCTAssertEqual(kept.frames, 5)
     }
 
     func testCancelledWithAFrameSeenTheRowShowsTheLastFrameAtOnceNothingSeenOrAllGivenTheRowStays() throws {
@@ -201,6 +226,22 @@ final class BolusAccountTests: XCTestCase {
         let json = #"{"id":1,"acceptedAtMs":10,"amount":1.0,"type":"NORMAL","journalTopSeq":0,"frames":0,"cancelPressed":false,"cancelAccepted":false,"completed":false}"#
         let action = try JSONDecoder().decode(Action.self, from: Data(json.utf8))
         XCTAssertFalse(action.uncertain)
+    }
+
+    func testCommandAcceptedWithFastSpeedLatchesItOnTheActionAndTheSeenRow() throws {
+        let accepted = account.commandAccepted(acceptedAtMs: tenOClock * 1000, units: 1.0, type: "NORMAL", slowSpeed: false)
+        XCTAssertFalse(accepted.action.slowSpeed)
+        XCTAssertEqual(accepted.row.slowSpeed, false)
+        let kept = try XCTUnwrap(account.openActions().first)
+        XCTAssertFalse(kept.slowSpeed)
+        let shown = try XCTUnwrap(account.seenRow(finished(accepted.action, 0.4, frames: 3, pressed: true, cancelled: true, completed: false)))
+        XCTAssertEqual(shown.slowSpeed, false)
+    }
+
+    func testAnOldActionWithoutSlowSpeedDecodesAsSlow() throws {
+        let json = #"{"id":1,"acceptedAtMs":10,"amount":1.0,"type":"NORMAL","journalTopSeq":0,"frames":0,"cancelPressed":false,"cancelAccepted":false,"completed":false,"uncertain":false}"#
+        let action = try JSONDecoder().decode(Action.self, from: Data(json.utf8))
+        XCTAssertTrue(action.slowSpeed)
     }
 
     func testOurBolusHasItsCellFromTheMomentThePumpAcceptedItWithNoRecordYet() throws {

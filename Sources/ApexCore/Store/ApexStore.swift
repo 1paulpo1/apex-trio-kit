@@ -46,6 +46,9 @@ public struct Action: Equatable, Codable {
     public var completed: Bool
     /// The pump never confirmed the bolus: it stays uncertain until reconciliation settles it.
     public var uncertain: Bool
+    /// The speed the pump delivered the bolus at, latched when the pump accepted it: the speed of
+    /// the row's length. True, the safe slow default, when nothing was recorded.
+    public var slowSpeed: Bool
 
     public init(
         id: Int = 0,
@@ -58,7 +61,8 @@ public struct Action: Equatable, Codable {
         cancelPressed: Bool = false,
         cancelAccepted: Bool = false,
         completed: Bool = false,
-        uncertain: Bool = false
+        uncertain: Bool = false,
+        slowSpeed: Bool = true
     ) {
         self.id = id
         self.acceptedAtMs = acceptedAtMs
@@ -71,14 +75,15 @@ public struct Action: Equatable, Codable {
         self.cancelAccepted = cancelAccepted
         self.completed = completed
         self.uncertain = uncertain
+        self.slowSpeed = slowSpeed
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, acceptedAtMs, amount, type, journalTopSeq, seenUnits, frames
-        case cancelPressed, cancelAccepted, completed, uncertain
+        case cancelPressed, cancelAccepted, completed, uncertain, slowSpeed
     }
 
-    /// Old data has no `uncertain`: it decodes as certain.
+    /// Old data has no `uncertain`: it decodes as certain. Old data has no `slowSpeed`: it decodes as slow.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(Int.self, forKey: .id)
@@ -92,6 +97,7 @@ public struct Action: Equatable, Codable {
         cancelAccepted = try container.decode(Bool.self, forKey: .cancelAccepted)
         completed = try container.decode(Bool.self, forKey: .completed)
         uncertain = try container.decodeIfPresent(Bool.self, forKey: .uncertain) ?? false
+        slowSpeed = try container.decodeIfPresent(Bool.self, forKey: .slowSpeed) ?? true
     }
 
     /// The temporary number of the row written when the pump accepted the bolus: the moment it did.
@@ -220,6 +226,12 @@ public protocol ApexStore: AnyObject {
     /// Store `cell`: a new one when its id is 0, then returned with its id; else in place of the one with its id.
     @discardableResult
     func putCell(_ serial: String, _ cell: BolusCell) -> BolusCell
+
+    /// Store `cell` as `putCell` does, but outside a transaction it is not kept: nothing is
+    /// persisted for it until a later persisting write carries it along. Inside a transaction
+    /// it is part of the transaction like any other write.
+    @discardableResult
+    func putCellVolatile(_ serial: String, _ cell: BolusCell) -> BolusCell
 
     /// Drop the cells with these ids.
     func dropCells(_ serial: String, _ ids: [Int])

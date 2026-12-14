@@ -102,16 +102,16 @@ public final class ApexBackoff {
     @discardableResult
     public func afterEnd(wasReady: Bool, stackAnswered: Bool, released: Bool) -> Int {
         // Only an attempt that never gave a usable link counts towards the wait.
-        let failedWait: Int
-        if wasReady {
-            failedWait = 0
-        } else if stackAnswered {
-            // The stack answered: it works, and the pump is out of reach. A flat wait.
-            failedWait = Self.answeredMs
-        } else {
-            // The stack said nothing: it is wedged, and only time helps, more of it each round.
-            failedWait = min(Self.baseMs << min(failureCount, Self.maxShift), Self.capMs)
-        }
+        let failedWait =
+            if wasReady {
+                0
+            } else if stackAnswered {
+                // The stack answered: it works, and the pump is out of reach. A flat wait.
+                Self.answeredMs
+            } else {
+                // The stack said nothing: it is wedged, and only time helps, more of it each round.
+                min(Self.baseMs << min(failureCount, Self.maxShift), Self.capMs)
+            }
         // A link the driver let go of may still be up on the radio: asked for again at once, the stack
         // hands that one back half set up, and the attempt hangs until its step times out.
         let wait = max(failedWait, released ? Self.releaseSettleMs : 0)

@@ -242,6 +242,27 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertNil(coordinator.completionDelegate)
     }
 
+    func testLogLinesCarryAnISO8601Stamp() throws {
+        let log = ApexManagerLog()
+        log.info("stamp info message")
+        log.warn("stamp warn message")
+
+        let lines = log.lines
+        guard lines.count == 2 else { return XCTFail("expected two log lines, got \(lines)") }
+        let expected: [(line: String, level: String, message: String)] = [
+            (lines[0], "I", "stamp info message"),
+            (lines[1], "W", "stamp warn message"),
+        ]
+        for (line, level, message) in expected {
+            let pattern = #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2}) \#(level) \#(NSRegularExpression.escapedPattern(for: message))$"#
+            let regex = try NSRegularExpression(pattern: pattern)
+            let range = NSRange(line.startIndex..., in: line)
+            XCTAssertEqual(regex.numberOfMatches(in: line, range: range), 1, line)
+            let stamp = line.split(separator: " ", maxSplits: 1).first.map(String.init)
+            XCTAssertNotNil(stamp.flatMap { ISO8601DateFormatter().date(from: $0) }, line)
+        }
+    }
+
     @MainActor
     func testUncertaintyCoordinatorCompletionDelegateIsWeak() {
         let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())

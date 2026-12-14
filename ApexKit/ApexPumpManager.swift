@@ -171,7 +171,8 @@ public final class ApexPumpManager: DeviceManager {
     /// starts the next operation only after this one is done: operations complete in submission
     /// order, not merely begin in it. The delegate is taken here, at this operation's turn,
     /// through the same `notify` hop as before, and the continuation is resumed on every path,
-    /// forgotten or deallocated included, so the chain never stalls. An issue is dropped when the
+    /// forgotten or deallocated included, except a delegate call that never returns, which stalls
+    /// the chain by design (FIFO ordering). An issue is dropped when the
     /// forgotten flag is set — checked here and again inside the `@MainActor` task, immediately
     /// before delivery, so an issue submitted before `teardown()` but not yet delivered goes
     /// nowhere; a retract is exempt at every check and always goes. The `.forget` marker keeps
@@ -491,20 +492,19 @@ public final class ApexPumpManager: DeviceManager {
         let since = basalSince
         let phase = bolusPhase
         lock.unlock()
-        let basal: PumpManagerStatus.BasalDeliveryState
-        if pump.suspended {
-            basal = .suspended(since)
-        } else if let temp {
-            basal = .tempBasal(temp)
-        } else {
-            basal = .active(since)
-        }
-        let bolus: PumpManagerStatus.BolusState
-        switch phase {
-        case .none: bolus = .noBolus
-        case .initiating: bolus = .initiating
-        case let .running(dose): bolus = .inProgress(dose)
-        case .canceling: bolus = .canceling
+        let basal: PumpManagerStatus.BasalDeliveryState =
+            if pump.suspended {
+                .suspended(since)
+            } else if let temp {
+                .tempBasal(temp)
+            } else {
+                .active(since)
+            }
+        let bolus: PumpManagerStatus.BolusState = switch phase {
+        case .none: .noBolus
+        case .initiating: .initiating
+        case let .running(dose): .inProgress(dose)
+        case .canceling: .canceling
         }
         let device = HKDevice(
             name: localizedTitle, manufacturer: "Apex", model: "TruCare III", hardwareVersion: nil,

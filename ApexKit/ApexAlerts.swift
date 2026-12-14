@@ -55,22 +55,14 @@ final class ApexAlerts: ApexNotifier {
     func notice(_ notice: HostWrite.Notice) {
         let time = DateFormatter.localizedString(from: ApexHostRows.date(notice.atMs), dateStyle: .none, timeStyle: .short)
         let units = String(format: "%.3f", notice.units)
-        let body: String
-        switch notice.kind {
-        case .journalFault:
-            body = "The pump did not write the record of one bolus near \(time). Its amount, \(units) U, was taken from the pump's daily statistics."
-        case .journalFaultUnknown:
-            body = "The pump did not write the record of one bolus near \(time), and its statistics do not tell the amount. Nothing was written for it."
-        case .faultsShared:
-            body = "One day has more than one bolus record the pump did not write. \(units) U of that day went to the first of them, near \(time)."
-        case .oursNoRecord:
-            body = "The bolus ordered at \(time) left no record on the pump. By the pump's statistics it delivered \(units) U."
-        case .implausibleRow:
-            body = "The pump reported a bolus of \(units) U near \(time), more than its reservoir held. Nothing was written for it."
-        case .journalMismatch:
-            body = "The bolus records of the pump do not sum to its statistics: \(units) U has no record. No insulin command goes until you have read this."
-        case .journalMismatchAgain:
-            body = "The bolus records did not sum to the statistics a second time in one day, by \(units) U. This is an error of the driver: please tell the developer."
+        let body = switch notice.kind {
+        case .journalFault: "The pump did not write the record of one bolus near \(time). Its amount, \(units) U, was taken from the pump's daily statistics."
+        case .journalFaultUnknown: "The pump did not write the record of one bolus near \(time), and its statistics do not tell the amount. Nothing was written for it."
+        case .faultsShared: "One day has more than one bolus record the pump did not write. \(units) U of that day went to the first of them, near \(time)."
+        case .oursNoRecord: "The bolus ordered at \(time) left no record on the pump. By the pump's statistics it delivered \(units) U."
+        case .implausibleRow: "The pump reported a bolus of \(units) U near \(time), more than its reservoir held. Nothing was written for it."
+        case .journalMismatch: "The bolus records of the pump do not sum to its statistics: \(units) U has no record. No insulin command goes until you have read this."
+        case .journalMismatchAgain: "The bolus records did not sum to the statistics a second time in one day, by \(units) U. This is an error of the driver: please tell the developer."
         }
         show("\(notice.kind.rawValue)-\(notice.atMs)", title: "Apex: bolus account", body: body, urgent: false)
     }
@@ -98,14 +90,14 @@ final class ApexAlerts: ApexNotifier {
 
     private static func title(_ alert: ApexAlert) -> String {
         switch alert {
-        case .pumpNoAnswer: return "Apex: the pump does not answer"
-        case .codeFault: return "Apex: error of the driver"
-        case .startFailed: return "Apex: no start with the pump"
-        case .unsupportedPump: return "Apex: this pump is not supported"
-        case .limitsBelowHost: return "Apex: the pump's limits are too low"
-        case .passwordRefused: return "Apex: the pump refused the password"
-        case .pumpSettings: return "Apex: pump settings"
-        case .versionUnread: return "Apex: the pump's version was not read"
+        case .pumpNoAnswer: "Apex: the pump does not answer"
+        case .codeFault: "Apex: error of the driver"
+        case .startFailed: "Apex: no start with the pump"
+        case .unsupportedPump: "Apex: this pump is not supported"
+        case .limitsBelowHost: "Apex: the pump's limits are too low"
+        case .passwordRefused: "Apex: the pump refused the password"
+        case .pumpSettings: "Apex: pump settings"
+        case .versionUnread: "Apex: the pump's version was not read"
         }
     }
 }
@@ -117,22 +109,22 @@ struct ApexPumpAlarm: Equatable {
 
     var title: String {
         switch code {
-        case 3: return "Apex: button error"
-        case 5: return "Apex: pump battery depleted"
-        case 13: return "Apex: reservoir empty"
+        case 3: "Apex: button error"
+        case 5: "Apex: pump battery depleted"
+        case 13: "Apex: reservoir empty"
         // Code 14 is confirmed by the pump screen label, not by a second observation.
-        case 14: return "Apex: daily limit reached"
-        default: return "Apex: pump alarm (code \(code))"
+        case 14: "Apex: daily limit reached"
+        default: "Apex: pump alarm (code \(code))"
         }
     }
 
     var body: String {
         switch code {
-        case 3: return "The pump reports a button error. Clear the alarm on the pump."
-        case 5: return "Replace the pump battery now."
-        case 13: return "Change the reservoir now."
-        case 14: return "The pump's daily insulin limit has been reached. Check the pump."
-        default: return "The pump reports alarm code \(code). Check the pump and clear the alarm."
+        case 3: "The pump reports a button error. Clear the alarm on the pump."
+        case 5: "Replace the pump battery now."
+        case 13: "Change the reservoir now."
+        case 14: "The pump's daily insulin limit has been reached. Check the pump."
+        default: "The pump reports alarm code \(code). Check the pump and clear the alarm."
         }
     }
 }

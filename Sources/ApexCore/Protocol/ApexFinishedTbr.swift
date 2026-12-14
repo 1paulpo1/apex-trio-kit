@@ -57,10 +57,10 @@ public struct ApexFinishedTbr: Equatable {
     /// How it ended, for logs.
     public var resultText: String {
         switch result {
-        case Offset.resultCompleted: return "ran to its end"
-        case Offset.resultCancelledOnPump: return "cancelled on the pump"
-        case Offset.resultCancelledByCommand: return "cancelled by a command"
-        default: return "result \(result)"
+        case Offset.resultCompleted: "ran to its end"
+        case Offset.resultCancelledOnPump: "cancelled on the pump"
+        case Offset.resultCancelledByCommand: "cancelled by a command"
+        default: "result \(result)"
         }
     }
 

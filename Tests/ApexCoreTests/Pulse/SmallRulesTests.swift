@@ -617,6 +617,11 @@ final class ApexPumpStateTests: XCTestCase {
         super.tearDown()
     }
 
+    private func statusV1() throws -> ApexStatusV1 {
+        let frame = singleFrame(hexToBytes(Frames.statusV1))
+        return try XCTUnwrap(ApexStatusV1.decode(frame))
+    }
+
     private func applyStatusV1() throws {
         let frame = singleFrame(hexToBytes(Frames.statusV1))
         state.applyStatus(try XCTUnwrap(ApexStatusV1.decode(frame)), raw: frame.raw, readAtMs: 1_000)
@@ -653,6 +658,28 @@ final class ApexPumpStateTests: XCTestCase {
         state.applyStatusV2(ApexStatusV2(activeInsulinUnits: 0.0, batteryVolts: 1.39))
         try applyStatusV1()
         XCTAssertEqual(state.batteryPercent, 56)
+    }
+
+    func testApplyStatusFiresOneStatusAndNoBattery() throws {
+        let state = ApexPumpState()
+        var changes: [ApexPumpState.Change] = []
+        state.onChange = { changes.append($0) }
+
+        state.applyStatus(try statusV1(), raw: [], readAtMs: 1_000)
+
+        XCTAssertEqual(changes, [.status])
+        XCTAssertEqual(state.lastConnection, 1_000)
+        XCTAssertNotNil(state.batteryPercent)
+    }
+
+    func testApplyStatusV2StillFiresBattery() {
+        let state = ApexPumpState()
+        var changes: [ApexPumpState.Change] = []
+        state.onChange = { changes.append($0) }
+
+        state.applyStatusV2(ApexStatusV2(activeInsulinUnits: 0, batteryVolts: ApexStatusV2.batteryEmptyVolts + 0.5))
+
+        XCTAssertEqual(changes, [.battery])
     }
 
     func testAPumpForgottenLeavesNoBattery() throws {

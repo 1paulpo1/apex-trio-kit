@@ -11,9 +11,9 @@ extension ApexPumpManager: PumpManager {
     public static var onboardingMaximumBasalScheduleEntryCount: Int { ApexProtocol.basalSlots }
 
     /// The pump's step is 0.025 U and 0.025 U/h.
-    public static var onboardingSupportedBasalRates: [Double] { (0...1000).map { Double($0) / 40.0 } }
-    public static var onboardingSupportedBolusVolumes: [Double] { (1...1200).map { Double($0) / 40.0 } }
-    public static var onboardingSupportedMaximumBolusVolumes: [Double] { onboardingSupportedBolusVolumes }
+    public static let onboardingSupportedBasalRates: [Double] = (0...1000).map { Double($0) / 40.0 }
+    public static let onboardingSupportedBolusVolumes: [Double] = (1...1200).map { Double($0) / 40.0 }
+    public static let onboardingSupportedMaximumBolusVolumes: [Double] = onboardingSupportedBolusVolumes
 
     public var supportedBasalRates: [Double] { Self.onboardingSupportedBasalRates }
     public var supportedBolusVolumes: [Double] { Self.onboardingSupportedBolusVolumes }
@@ -213,11 +213,7 @@ extension ApexPumpManager: PumpManager {
             return
         }
         driver.suspendDelivery { [weak self] outcome in
-            if let failure = outcome.failure {
-                completion(Self.deliveryError(failure))
-            } else {
-                completion(nil)
-            }
+            completion(outcome.failure.map(Self.deliveryError))
             self?.refreshStatus()
         }
     }
@@ -232,11 +228,7 @@ extension ApexPumpManager: PumpManager {
             return
         }
         driver.resumeDelivery { [weak self] outcome in
-            if let failure = outcome.failure {
-                completion(Self.deliveryError(failure))
-            } else {
-                completion(nil)
-            }
+            completion(outcome.failure.map(Self.deliveryError))
             self?.refreshStatus()
         }
     }
@@ -289,43 +281,35 @@ extension ApexPumpManager: PumpManager {
     /// The driver's typed delivery failure as localized text for the app. The driver's
     /// `ApexMessage.text` is for the log only and is never shown here.
     private static func deliveryError(_ failure: ApexMessage) -> PumpManagerError {
-        let text: String
-        switch failure {
-        case .notConnected:
-            text = String(
-                localized: "The pump is not connected. Move closer and try again.",
-                comment: "Apex suspend or resume error when the pump is out of range"
-            )
-        case .pumpLocked:
-            text = String(
-                localized: "The pump's keypad is locked. Unlock it on the pump and try again.",
-                comment: "Apex suspend or resume error when the pump keypad is locked"
-            )
-        case .pumpAlarm:
-            text = String(
-                localized: "The pump has an active alarm. Clear it on the pump and try again.",
-                comment: "Apex suspend or resume error when the pump has an alarm"
-            )
-        case .pumpUnsupported:
-            text = String(
-                localized: "This pump's protocol is not supported by the Apex driver.",
-                comment: "Apex suspend or resume error for an unsupported pump"
-            )
-        case .refusedByPump:
-            text = String(
-                localized: "The pump refused the command.",
-                comment: "Apex suspend or resume error when the pump refuses"
-            )
-        case .deliveryNotConfirmed:
-            text = String(
-                localized: "The pump did not confirm that delivery changed. Check the pump before relying on the app.",
-                comment: "Apex suspend or resume error when the pump does not confirm the new state"
-            )
-        default:
-            text = String(
-                localized: "The pump did not change delivery. Check the pump and try again.",
-                comment: "Apex suspend or resume error for any other failure"
-            )
+        let text = switch failure {
+        case .notConnected: String(
+            localized: "The pump is not connected. Move closer and try again.",
+            comment: "Apex suspend or resume error when the pump is out of range"
+        )
+        case .pumpLocked: String(
+            localized: "The pump's keypad is locked. Unlock it on the pump and try again.",
+            comment: "Apex suspend or resume error when the pump keypad is locked"
+        )
+        case .pumpAlarm: String(
+            localized: "The pump has an active alarm. Clear it on the pump and try again.",
+            comment: "Apex suspend or resume error when the pump has an alarm"
+        )
+        case .pumpUnsupported: String(
+            localized: "This pump's protocol is not supported by the Apex driver.",
+            comment: "Apex suspend or resume error for an unsupported pump"
+        )
+        case .refusedByPump: String(
+            localized: "The pump refused the command.",
+            comment: "Apex suspend or resume error when the pump refuses"
+        )
+        case .deliveryNotConfirmed: String(
+            localized: "The pump did not confirm that delivery changed. Check the pump before relying on the app.",
+            comment: "Apex suspend or resume error when the pump does not confirm the new state"
+        )
+        default: String(
+            localized: "The pump did not change delivery. Check the pump and try again.",
+            comment: "Apex suspend or resume error for any other failure"
+        )
         }
         let error = ApexKitError(text)
         return failure == .notConnected ? .connection(error) : .deviceState(error)
