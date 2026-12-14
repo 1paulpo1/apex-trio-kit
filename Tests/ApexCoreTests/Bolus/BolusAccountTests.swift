@@ -59,7 +59,7 @@ final class BolusAccountTests: XCTestCase {
         let acceptedAt = tenOClock * 1000 + 17_000
         let accepted = account.commandAccepted(acceptedAtMs: acceptedAt, units: 1.0, type: "NORMAL")
         XCTAssertEqual(accepted.action.journalTopSeq, 3)
-        XCTAssertEqual(accepted.row, HostWrite.EarlyBolus(tempId: acceptedAt, timestampMs: acceptedAt, amountUnits: 1.0, type: "NORMAL"))
+        XCTAssertEqual(accepted.row, HostWrite.EarlyBolus(tempId: acceptedAt, timestampMs: acceptedAt, amountUnits: 1.0, type: "NORMAL", slowSpeed: true))
         XCTAssertTrue(accepted.action.seenNothing)
         XCTAssertFalse(accepted.action.lastWordSeen)
     }
@@ -226,6 +226,22 @@ final class BolusAccountTests: XCTestCase {
         let json = #"{"id":1,"acceptedAtMs":10,"amount":1.0,"type":"NORMAL","journalTopSeq":0,"frames":0,"cancelPressed":false,"cancelAccepted":false,"completed":false}"#
         let action = try JSONDecoder().decode(Action.self, from: Data(json.utf8))
         XCTAssertFalse(action.uncertain)
+    }
+
+    func testCommandAcceptedWithFastSpeedLatchesItOnTheActionAndTheSeenRow() throws {
+        let accepted = account.commandAccepted(acceptedAtMs: tenOClock * 1000, units: 1.0, type: "NORMAL", slowSpeed: false)
+        XCTAssertFalse(accepted.action.slowSpeed)
+        XCTAssertEqual(accepted.row.slowSpeed, false)
+        let kept = try XCTUnwrap(account.openActions().first)
+        XCTAssertFalse(kept.slowSpeed)
+        let shown = try XCTUnwrap(account.seenRow(finished(accepted.action, 0.4, frames: 3, pressed: true, cancelled: true, completed: false)))
+        XCTAssertEqual(shown.slowSpeed, false)
+    }
+
+    func testAnOldActionWithoutSlowSpeedDecodesAsSlow() throws {
+        let json = #"{"id":1,"acceptedAtMs":10,"amount":1.0,"type":"NORMAL","journalTopSeq":0,"frames":0,"cancelPressed":false,"cancelAccepted":false,"completed":false,"uncertain":false}"#
+        let action = try JSONDecoder().decode(Action.self, from: Data(json.utf8))
+        XCTAssertTrue(action.slowSpeed)
     }
 
     func testOurBolusHasItsCellFromTheMomentThePumpAcceptedItWithNoRecordYet() throws {

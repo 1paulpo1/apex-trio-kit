@@ -95,6 +95,32 @@ final class ApexHostRowsTests: XCTestCase {
         XCTAssertEqual(dose.endDate.timeIntervalSince(dose.startDate), 19.8, accuracy: 0.001)
     }
 
+    func testTheEarlyRowUsesTheLatchedFastDurationWhenTheSourceSaysSlow() throws {
+        let rows = rows()
+        var events: [NewPumpEvent] = []
+        rows.emit = { events.append(contentsOf: $0) }
+        rows.bolusIsSlow = { true }
+        rows.carry(
+            .earlyBolus(HostWrite.EarlyBolus(tempId: 1, timestampMs: 0, amountUnits: 1.0, type: "NORMAL", slowSpeed: false)),
+            serial: "12345678"
+        )
+        let dose = try XCTUnwrap(events.first?.dose)
+        XCTAssertEqual(dose.endDate.timeIntervalSince(dose.startDate), 19.8, accuracy: 0.001)
+    }
+
+    func testTheFinalRowUsesTheLatchedFastDurationWhenTheSourceSaysSlow() throws {
+        let rows = rows()
+        var events: [NewPumpEvent] = []
+        rows.emit = { events.append(contentsOf: $0) }
+        rows.bolusIsSlow = { true }
+        rows.carry(
+            .bolus(HostWrite.Bolus(pumpId: 9, timestampMs: 0, amountUnits: 1.0, type: "NORMAL", slowSpeed: false)),
+            serial: "12345678"
+        )
+        let dose = try XCTUnwrap(events.first?.dose)
+        XCTAssertEqual(dose.endDate.timeIntervalSince(dose.startDate), 19.8, accuracy: 0.001)
+    }
+
     func testAFreshManagerRowDefaultsToTheSlowSpeed() {
         let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
         XCTAssertTrue(manager.rows.bolusIsSlow())

@@ -26,15 +26,15 @@ public final class BolusAccount {
 
     /// The pump accepted a bolus of ours at `acceptedAtMs`: it gets its cell, with the place the journal
     /// stood at by the records kept at the last heartbeat, and the row that goes to the host app at once.
-    public func commandAccepted(acceptedAtMs: Int, units: Double, type: String, uncertain: Bool = false) -> (action: Action, row: HostWrite.EarlyBolus) {
+    public func commandAccepted(acceptedAtMs: Int, units: Double, type: String, uncertain: Bool = false, slowSpeed: Bool = true) -> (action: Action, row: HostWrite.EarlyBolus) {
         var action = Action(
             acceptedAtMs: acceptedAtMs, amount: units, type: type, journalTopSeq: BolusCells(store, serial).topSeq(),
-            uncertain: uncertain
+            uncertain: uncertain, slowSpeed: slowSpeed
         )
         let cell = store.putCell(serial, BolusCell(action: action, inHost: true))
         // The picture carries the id of its cell from here on.
         action = cell.action ?? action
-        return (action, HostWrite.EarlyBolus(tempId: action.tempId, timestampMs: acceptedAtMs, amountUnits: units, type: type, uncertain: uncertain))
+        return (action, HostWrite.EarlyBolus(tempId: action.tempId, timestampMs: acceptedAtMs, amountUnits: units, type: type, uncertain: uncertain, slowSpeed: slowSpeed))
     }
 
     /// An open bolus of ours is unconfirmed: the pump may hold it, and only the reconciliation settles it.
@@ -91,7 +91,7 @@ public final class BolusAccount {
         // A completion frame with no dose in it and no progress frame before: nothing was seen.
         if action.frames == 0 && seen <= 0.0 { return nil }
         if !action.lastWordSeen || seen > action.amount - ApexProtocol.halfStep { return nil }
-        return HostWrite.Bolus(pumpId: nil, timestampMs: action.acceptedAtMs, amountUnits: seen, type: action.type, tempId: action.tempId)
+        return HostWrite.Bolus(pumpId: nil, timestampMs: action.acceptedAtMs, amountUnits: seen, type: action.type, tempId: action.tempId, slowSpeed: action.slowSpeed)
     }
 
     /// Which of our pictures in `open` each of `records` is the record of, in the records' order: the
@@ -129,7 +129,7 @@ public final class BolusAccount {
     public func row(_ bolus: ApexBolusRecord, _ action: Action, key: Int?, notBeforeMs: Int) -> HostWrite.Bolus {
         HostWrite.Bolus(
             pumpId: key, timestampMs: max(action.acceptedAtMs, notBeforeMs), amountUnits: bolus.deliveredUnits,
-            type: action.type, tempId: action.tempId
+            type: action.type, tempId: action.tempId, slowSpeed: action.slowSpeed
         )
     }
 

@@ -48,13 +48,17 @@ public enum HostWrite: Equatable {
         public var amountUnits: Double
         public var type: String
         public var tempId: Int?
+        /// The speed the bolus ran at, latched at command time; nil means not latched, the
+        /// reader falls back to live settings.
+        public var slowSpeed: Bool?
 
-        public init(pumpId: Int?, timestampMs: Int, amountUnits: Double, type: String, tempId: Int? = nil) {
+        public init(pumpId: Int?, timestampMs: Int, amountUnits: Double, type: String, tempId: Int? = nil, slowSpeed: Bool? = nil) {
             self.pumpId = pumpId
             self.timestampMs = timestampMs
             self.amountUnits = amountUnits
             self.type = type
             self.tempId = tempId
+            self.slowSpeed = slowSpeed
         }
     }
 
@@ -66,13 +70,17 @@ public enum HostWrite: Equatable {
         public var amountUnits: Double
         public var type: String
         public var uncertain: Bool
+        /// The speed the bolus runs at, latched at command time; nil means not latched, the
+        /// reader falls back to live settings.
+        public var slowSpeed: Bool?
 
-        public init(tempId: Int, timestampMs: Int, amountUnits: Double, type: String, uncertain: Bool = false) {
+        public init(tempId: Int, timestampMs: Int, amountUnits: Double, type: String, uncertain: Bool = false, slowSpeed: Bool? = nil) {
             self.tempId = tempId
             self.timestampMs = timestampMs
             self.amountUnits = amountUnits
             self.type = type
             self.uncertain = uncertain
+            self.slowSpeed = slowSpeed
         }
     }
 

@@ -99,13 +99,13 @@ public final class BolusCommand {
             units: units,
             durationMs: BolusTiming.durationMs(units: units, slowSpeed: slow),
             onAccepted: { atMs in
-                let accepted = account.commandAccepted(acceptedAtMs: atMs, units: units, type: type)
+                let accepted = account.commandAccepted(acceptedAtMs: atMs, units: units, type: type, slowSpeed: slow)
                 action = accepted.action
                 carrier.carry(.earlyBolus(accepted.row), serial: serial)
                 trace.event(.state, "bolus_accepted", ["order": atMs, "units": units, "type": type])
             },
             onUncertain: { atMs in
-                let accepted = account.commandAccepted(acceptedAtMs: atMs, units: units, type: type, uncertain: true)
+                let accepted = account.commandAccepted(acceptedAtMs: atMs, units: units, type: type, uncertain: true, slowSpeed: slow)
                 action = accepted.action
                 self.carrier.carry(.earlyBolus(accepted.row), serial: serial)
                 wasUncertain = true
