@@ -193,6 +193,156 @@ final class ApexPumpScreenModelTests: XCTestCase {
         XCTAssertEqual(harness.model.settings?.brightnessLevel, 0)
     }
 
+    func testConnectionSummaryPrecedence() {
+        // The ladder: neither connected nor connecting -> not connected; connecting next; stale
+        // (initialized only) beats the updated age; fresh shows the age.
+        var summary = ApexPumpScreenModel.connectionSummary(
+            linkConnected: false, linkConnecting: false, initialized: true, stale: true, ageSeconds: 600
+        )
+        XCTAssertEqual(summary.category, .notConnected)
+        XCTAssertEqual(summary.text, "Not connected")
+
+        summary = ApexPumpScreenModel.connectionSummary(
+            linkConnected: false, linkConnecting: false, initialized: false, stale: false, ageSeconds: nil
+        )
+        XCTAssertEqual(summary.category, .notConnected)
+        XCTAssertEqual(summary.text, "Not connected")
+
+        summary = ApexPumpScreenModel.connectionSummary(
+            linkConnected: false, linkConnecting: true, initialized: true, stale: true, ageSeconds: 600
+        )
+        XCTAssertEqual(summary.category, .connecting)
+        XCTAssertEqual(summary.text, "Connecting")
+
+        summary = ApexPumpScreenModel.connectionSummary(
+            linkConnected: false, linkConnecting: true, initialized: false, stale: false, ageSeconds: nil
+        )
+        XCTAssertEqual(summary.category, .connecting)
+        XCTAssertEqual(summary.text, "Connecting")
+
+        summary = ApexPumpScreenModel.connectionSummary(
+            linkConnected: true, linkConnecting: false, initialized: true, stale: true, ageSeconds: 600
+        )
+        XCTAssertEqual(summary.category, .stale)
+        XCTAssertEqual(summary.text, "Connected, no data")
+
+        // Staleness only counts once the pump has answered at all.
+        summary = ApexPumpScreenModel.connectionSummary(
+            linkConnected: true, linkConnecting: false, initialized: false, stale: true, ageSeconds: nil
+        )
+        XCTAssertEqual(summary.category, .connected)
+        XCTAssertEqual(summary.text, "Connected")
+
+        summary = ApexPumpScreenModel.connectionSummary(
+            linkConnected: true, linkConnecting: false, initialized: true, stale: false, ageSeconds: 0
+        )
+        XCTAssertEqual(summary.category, .updated)
+        XCTAssertTrue(summary.text.hasPrefix("Connected"))
+        XCTAssertTrue(summary.text.contains("updated"))
+
+        summary = ApexPumpScreenModel.connectionSummary(
+            linkConnected: true, linkConnecting: false, initialized: true, stale: false, ageSeconds: 300
+        )
+        XCTAssertEqual(summary.category, .updated)
+        XCTAssertTrue(summary.text.hasPrefix("Connected"))
+        XCTAssertTrue(summary.text.contains("updated"))
+        XCTAssertTrue(summary.text.contains("5"))
+
+        // Connected but nothing answered yet: the plain link text, as before freshness existed.
+        summary = ApexPumpScreenModel.connectionSummary(
+            linkConnected: true, linkConnecting: false, initialized: false, stale: false, ageSeconds: nil
+        )
+        XCTAssertEqual(summary.category, .connected)
+        XCTAssertEqual(summary.text, "Connected")
+    }
+
+    func testDisabledReasonsListEveryBlocker() {
+        let harness = screenModelHarness()
+        XCTAssertEqual(harness.model.settingsDisabledReasons, [])
+        XCTAssertTrue(harness.model.canChangeSettings)
+
+        harness.model.isSuspended = true
+        harness.model.hasAlarm = true
+        harness.model.pumpLocked = true
+        XCTAssertEqual(harness.model.settingsDisabledReasons, [
+            "Resume delivery to change settings.",
+            "Clear the pump's alarm to change settings.",
+            "The pump is locked. Unlock it on the pump to change settings."
+        ])
+        XCTAssertFalse(harness.model.canChangeSettings)
+
+        harness.model.isSuspended = false
+        harness.model.hasAlarm = false
+        harness.model.pumpLocked = false
+        XCTAssertEqual(harness.model.settingsDisabledReasons, [])
+        XCTAssertTrue(harness.model.canChangeSettings)
+
+        // The transient busy flags still gate, but are not listed as persistent reasons.
+        harness.model.busy = true
+        XCTAssertEqual(harness.model.settingsDisabledReasons, [])
+        XCTAssertFalse(harness.model.canChangeSettings)
+        harness.model.busy = false
+        harness.model.actionBusy = true
+        XCTAssertFalse(harness.model.canChangeSettings)
+        harness.model.actionBusy = false
+
+        // Every persistent blocker at once, in the established order.
+        harness.model.initialized = false
+        harness.model.unsupported = true
+        harness.model.isSuspended = true
+        harness.model.hasAlarm = true
+        harness.model.pumpLocked = true
+        harness.model.settings = nil
+        XCTAssertEqual(harness.model.settingsDisabledReasons, [
+            "Waiting for the pump.",
+            "This pump's protocol is not supported.",
+            "Resume delivery to change settings.",
+            "Clear the pump's alarm to change settings.",
+            "The pump is locked. Unlock it on the pump to change settings.",
+            "Waiting for the pump's settings."
+        ])
+        XCTAssertFalse(harness.model.canChangeSettings)
+    }
+
+    func testConnectionTextPrecedenceAndStaleToggle() {
+        // The link cannot be brought up in a test (no peripheral stands behind
+        // `ApexBluetoothLink`), so the fresh/stale texts are pinned through the pure helper in
+        // `testConnectionSummaryPrecedence`. Here the single stale definition and the model's
+        // not-connected precedence over it are pinned at model level.
+        let harness = screenModelHarness()
+        XCTAssertEqual(harness.model.connectionCategory, .notConnected)
+        XCTAssertEqual(harness.model.connectionText, "Not connected")
+        XCTAssertFalse(harness.manager.pumpDataIsStale)
+
+        let nowMs = Int(Date().timeIntervalSince1970 * 1_000)
+        harness.manager.driver.heartbeatOverdue.start(nowMs: nowMs - 20 * 60_000)
+        XCTAssertTrue(harness.manager.pumpDataIsStale)
+
+        harness.model.open()
+        harness.model.close()
+        XCTAssertEqual(harness.model.connectionCategory, .notConnected)
+        XCTAssertEqual(harness.model.connectionText, "Not connected")
+    }
+
+    func testAlarmCountPublishesActiveCodeCount() {
+        let harness = screenModelHarness()
+        XCTAssertFalse(harness.model.hasAlarm)
+        XCTAssertEqual(harness.model.alarmCount, 0)
+
+        let status = ApexStatusV1(
+            activeProfileIndex: 0, clockSeconds: 0, reservoirUnits: 161.9, deliveredTodayUnits: 0,
+            lastStop: nil, tbrElapsedMinutes: 0, scheduledBasalRate: 0.65, suspended: true,
+            locked: false, tbrActive: false, tbrRate: 0, tbrMode: 0, activeAlarmCodes: [42, 43],
+            tbrDurationMinutes: 0, batteryBars: 2
+        )
+        harness.manager.driver.pumpState.applyStatus(status, raw: [], readAtMs: 2_000, settings: harness.baseSettings)
+        harness.model.open()
+        harness.model.close()
+
+        XCTAssertTrue(harness.model.hasAlarm)
+        XCTAssertEqual(harness.model.alarmCount, 2)
+    }
+
     func testControlsStayEnabledWhileSettingsAreBusy() {
         let harness = screenModelHarness()
         XCTAssertTrue(harness.model.canChangeSettings)

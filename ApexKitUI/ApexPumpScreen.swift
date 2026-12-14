@@ -14,6 +14,15 @@ final class ApexPumpScreenModel: ObservableObject {
         var id: String { name }
     }
 
+    /// Where the connection text stands on the freshness ladder, see `connectionSummary`.
+    enum ConnectionCategory: Equatable {
+        case notConnected
+        case connecting
+        case connected
+        case stale
+        case updated
+    }
+
     @Published var settings: ApexSettings?
     @Published var batteryVolts: Double?
     @Published var batteryPercent: Int?
@@ -21,6 +30,8 @@ final class ApexPumpScreenModel: ObservableObject {
     @Published var reservoirText = "—"
     @Published var batteryText = "—"
     @Published var connectionText = "—"
+    @Published var connectionCategory: ConnectionCategory = .notConnected
+    @Published var alarmCount = 0
     @Published var pumpLines: [Line] = []
     @Published var heartbeatPeriod: Int
     @Published var message = ""
@@ -84,19 +95,33 @@ final class ApexPumpScreenModel: ObservableObject {
         settings?.alarmDuration ?? pumpManager.settings.state.alarmDuration
     }
 
-    var settingsDisabledReason: String? {
-        if !initialized { return "Waiting for the pump." }
-        if unsupported { return "This pump's protocol is not supported." }
-        if isSuspended { return "Resume delivery to change settings." }
-        if hasAlarm { return "Clear the pump's alarm to change settings." }
-        if pumpLocked { return "The pump is locked. Unlock it on the pump to change settings." }
-        if settings == nil { return "Waiting for the pump's settings." }
-        return nil
+    /// Every persistent reason settings cannot be changed, in the established order.
+    var settingsDisabledReasons: [String] {
+        var reasons: [String] = []
+        if !initialized {
+            reasons.append(String(localized: "Waiting for the pump.", comment: "Apex reason settings cannot be changed yet"))
+        }
+        if unsupported {
+            reasons.append(String(localized: "This pump's protocol is not supported.", comment: "Apex reason settings cannot be changed: unsupported pump protocol"))
+        }
+        if isSuspended {
+            reasons.append(String(localized: "Resume delivery to change settings.", comment: "Apex reason settings cannot be changed while delivery is suspended"))
+        }
+        if hasAlarm {
+            reasons.append(String(localized: "Clear the pump's alarm to change settings.", comment: "Apex reason settings cannot be changed while a pump alarm is active"))
+        }
+        if pumpLocked {
+            reasons.append(String(localized: "The pump is locked. Unlock it on the pump to change settings.", comment: "Apex reason settings cannot be changed while the pump is locked"))
+        }
+        if settings == nil {
+            reasons.append(String(localized: "Waiting for the pump's settings.", comment: "Apex reason settings cannot be changed before they are read"))
+        }
+        return reasons
     }
 
     var canChangeSettings: Bool {
         // Not `!settingsBusy`: a change during a write is queued behind it, see `changeSettings`.
-        settingsDisabledReason == nil && !busy && !actionBusy
+        settingsDisabledReasons.isEmpty && !busy && !actionBusy
     }
 
     private func read() {
@@ -143,14 +168,19 @@ final class ApexPumpScreenModel: ObservableObject {
             newBatteryText = "—"
         }
 
-        let newConnectionText: String
-        if pumpManager.link.isConnected {
-            newConnectionText = "Connected"
-        } else if pumpManager.link.isConnecting {
-            newConnectionText = "Connecting"
-        } else {
-            newConnectionText = "Not connected"
-        }
+        let newAlarmCount = pump.activeAlarmCodes.count
+        let ageSeconds: TimeInterval? = pump.lastConnection > 0
+            ? max(0, Date().timeIntervalSince1970 - Double(pump.lastConnection) / 1_000)
+            : nil
+        let summary = Self.connectionSummary(
+            linkConnected: pumpManager.link.isConnected,
+            linkConnecting: pumpManager.link.isConnecting,
+            initialized: pump.isInitialized,
+            stale: pumpManager.pumpDataIsStale,
+            ageSeconds: ageSeconds
+        )
+        let newConnectionText = summary.text
+        let newConnectionCategory = summary.category
 
         var pumpNow: [Line] = []
         pumpNow.append(Line(name: "Serial number", value: state.serialNumber))
@@ -166,6 +196,7 @@ final class ApexPumpScreenModel: ObservableObject {
         if isSuspended != newIsSuspended { isSuspended = newIsSuspended }
         if pumpLocked != newPumpLocked { pumpLocked = newPumpLocked }
         if hasAlarm != newHasAlarm { hasAlarm = newHasAlarm }
+        if alarmCount != newAlarmCount { alarmCount = newAlarmCount }
         if unsupported != newUnsupported { unsupported = newUnsupported }
         if settings != newSettings { settings = newSettings }
         if batteryVolts != newBatteryVolts { batteryVolts = newBatteryVolts }
@@ -174,6 +205,7 @@ final class ApexPumpScreenModel: ObservableObject {
         if reservoirText != newReservoirText { reservoirText = newReservoirText }
         if batteryText != newBatteryText { batteryText = newBatteryText }
         if connectionText != newConnectionText { connectionText = newConnectionText }
+        if connectionCategory != newConnectionCategory { connectionCategory = newConnectionCategory }
         if pumpLines != pumpNow { pumpLines = pumpNow }
     }
 
@@ -311,9 +343,36 @@ final class ApexPumpScreenModel: ObservableObject {
         }
     }
 
+    /// The connection text on the freshness ladder: not connected, then connecting, then (once the
+    /// pump has answered) no data while its heartbeat is overdue, then the age of the last answer.
+    /// Connected with no answer yet keeps the plain link text.
+    static func connectionSummary(
+        linkConnected: Bool, linkConnecting: Bool, initialized: Bool, stale: Bool, ageSeconds: TimeInterval?
+    ) -> (category: ConnectionCategory, text: String) {
+        if !linkConnected && !linkConnecting {
+            return (.notConnected, String(localized: "Not connected", comment: "Apex pump screen connection status when the link is down"))
+        }
+        if linkConnecting {
+            return (.connecting, String(localized: "Connecting", comment: "Apex pump screen connection status while the link is coming up"))
+        }
+        if initialized && stale {
+            return (.stale, String(localized: "Connected, no data", comment: "Apex pump screen connection status when the pump has not answered recently"))
+        }
+        if initialized, let ageSeconds {
+            let now = Date()
+            let age = relativeDateFormatter.localizedString(
+                for: now.addingTimeInterval(-max(0, ageSeconds)), relativeTo: now
+            )
+            return (.updated, String(localized: "Connected · updated \(age)", comment: "Apex pump screen connection status with the age of the pump's last answer"))
+        }
+        return (.connected, String(localized: "Connected", comment: "Apex pump screen connection status when the link is up"))
+    }
+
     // Cached instead of a fresh formatter per read. A static formatter freezes the locale at
     // first use, so a mid-session system locale change applies on next launch — as it does for
     // this screen's other localized strings.
+    private static let relativeDateFormatter = RelativeDateTimeFormatter()
+
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .none
@@ -424,9 +483,19 @@ struct ApexPumpScreen: View {
         .alert("Remove the pump from the app?", isPresented: $askRemove) {
             Button("Remove", role: .destructive) { remove() }
             Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(String(
+                localized: "The pump will keep delivering its current schedule. The app will no longer show its alarms or record insulin from it, and pairing the pump again will start fresh.",
+                comment: "Apex confirmation message stating what removing the pump changes"
+            ))
         }
         .onAppear { model.open() }
         .onDisappear { model.close() }
+    }
+
+    private var alarmBannerText: String {
+        let base = String(localized: "Pump alarm", comment: "Apex banner shown while a pump alarm is active")
+        return model.alarmCount > 1 ? "\(base) (\(model.alarmCount))" : base
     }
 
     private var headerCard: some View {
@@ -455,8 +524,22 @@ struct ApexPumpScreen: View {
                 }
             }
 
-            if let reason = model.settingsDisabledReason {
-                Text(reason)
+            if model.hasAlarm {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .accessibilityHidden(true)
+                    Text(alarmBannerText)
+                        .fontWeight(.semibold)
+                }
+                .foregroundStyle(.red)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(Color.red.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            if !model.settingsDisabledReasons.isEmpty {
+                Text(model.settingsDisabledReasons.joined(separator: "; "))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

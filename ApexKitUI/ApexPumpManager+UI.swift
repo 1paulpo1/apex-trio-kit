@@ -48,22 +48,22 @@ extension ApexPumpManager: PumpManagerUI {
     public var pumpStatusHighlight: PumpStatusHighlight? {
         let pump = driver.pumpState
         if settings.state.accountOpen {
-            return PumpStatusHighlight(localizedMessage: "Account not settled", imageName: "exclamationmark.circle.fill", state: .critical)
+            return PumpStatusHighlight(localizedMessage: String(localized: "Account not settled", comment: "Apex pump status highlight when the bolus account is not settled"), imageName: "exclamationmark.circle.fill", state: .critical)
         }
         if !pump.activeAlarmCodes.isEmpty {
-            return PumpStatusHighlight(localizedMessage: "Pump alarm", imageName: "exclamationmark.circle.fill", state: .critical)
+            return PumpStatusHighlight(localizedMessage: String(localized: "Pump alarm", comment: "Apex pump status highlight while a pump alarm is active"), imageName: "exclamationmark.circle.fill", state: .critical)
         }
         if pump.unsupported {
-            return PumpStatusHighlight(localizedMessage: "Pump not supported", imageName: "exclamationmark.circle.fill", state: .critical)
+            return PumpStatusHighlight(localizedMessage: String(localized: "Pump not supported", comment: "Apex pump status highlight when the pump protocol is not supported"), imageName: "exclamationmark.circle.fill", state: .critical)
         }
         if let lastSync, Date().timeIntervalSince(lastSync) > Self.signalLossSeconds {
-            return PumpStatusHighlight(localizedMessage: "Signal loss", imageName: "exclamationmark.circle.fill", state: .critical)
+            return PumpStatusHighlight(localizedMessage: String(localized: "Signal loss", comment: "Apex pump status highlight when the pump has not been heard from for a long time"), imageName: "exclamationmark.circle.fill", state: .critical)
         }
-        if noPumpData {
-            return PumpStatusHighlight(localizedMessage: "No pump data", imageName: "exclamationmark.triangle.fill", state: .warning)
+        if pumpDataIsStale {
+            return PumpStatusHighlight(localizedMessage: String(localized: "No pump data", comment: "Apex pump status highlight when no fresh pump data is arriving"), imageName: "exclamationmark.triangle.fill", state: .warning)
         }
         if pump.suspended {
-            return PumpStatusHighlight(localizedMessage: "Pump stopped", imageName: "pause.circle.fill", state: .warning)
+            return PumpStatusHighlight(localizedMessage: String(localized: "Pump stopped", comment: "Apex pump status highlight while delivery is suspended"), imageName: "pause.circle.fill", state: .warning)
         }
         return nil
     }
@@ -77,7 +77,8 @@ extension ApexPumpManager: PumpManagerUI {
 
     /// The heartbeat is late enough for the watchdog. The pump may still answer a status read, so this is
     /// separate from the signal-loss highlight: no heartbeat means no fresh pump data for the loop.
-    private var noPumpData: Bool {
+    /// The one stale definition, shared by the highlight above and the pump screen's connection text.
+    var pumpDataIsStale: Bool {
         guard driver.pumpState.isInitialized else { return false }
         return driver.heartbeatOverdue.isLate(nowMs: driver.time.nowMs())
     }
