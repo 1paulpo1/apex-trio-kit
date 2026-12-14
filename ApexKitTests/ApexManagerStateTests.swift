@@ -122,6 +122,34 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertTrue(decoded.tracePublicInLog)
     }
 
+    func testDeepLoggingDefaultsFalseWithoutTheKeyAndRoundTrips() throws {
+        let json = #"{"serialNumber":"12345678","traceEnabled":true}"#
+        let legacy = try XCTUnwrap(managerState(rawJSON: json))
+        XCTAssertFalse(legacy.deepLogging)
+
+        var state = ApexManagerState()
+        state.deepLogging = true
+        let decoded = try XCTUnwrap(ApexManagerState(rawState: state.rawState))
+        XCTAssertTrue(decoded.deepLogging)
+    }
+
+    func testDeepOverrideDoesNotTouchTheKeptLines() {
+        let log = ApexManagerLog()
+        var problemTold = false
+        log.onProblem = { _ in problemTold = true }
+        log.deep("DEEP|1|0|1|r0s0|RX|len=1|aa")
+        XCTAssertTrue(log.lines.isEmpty)
+        XCTAssertFalse(problemTold)
+    }
+
+    func testDeepLoggingGetterFollowsState() {
+        let state = ApexManagerState()
+        let settings = ApexManagerSettings(state)
+        XCTAssertFalse(settings.deepLogging)
+        settings.update { $0.deepLogging = true }
+        XCTAssertTrue(settings.deepLogging)
+    }
+
     func testManagerSeedsAndRefreshesLogTracePublicFromState() {
         var state = ApexManagerState()
         state.tracePublicInLog = true
