@@ -384,6 +384,7 @@ public final class ApexExchange: ApexLinkListener {
                 group: group, mode: mode, opcode: opcode, identity: identity, parameter: parameter, payload: payload
             )
             trace.countOut(request.count)
+            trace.deepChunk("TX", request)
             return link.write(request)
         } catch {
             log.error("Apex: cannot build request, \(error)")
@@ -533,6 +534,7 @@ public final class ApexExchange: ApexLinkListener {
     }
 
     public func onDataReceived(_ chunk: [UInt8]) {
+        trace.deepChunk("RX", chunk)
         trace.countIn(chunk.count)
         let corruptBefore = parser.crcErrors
         let insideBefore = parser.heartbeatsInside
