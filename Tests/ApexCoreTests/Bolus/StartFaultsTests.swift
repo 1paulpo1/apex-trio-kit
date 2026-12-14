@@ -220,6 +220,26 @@ final class StartFaultsTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(moved.units), 0.2, accuracy: 1e-9)
         XCTAssertTrue(bench.notices().isEmpty)
     }
+
+    /// Same concatenated bytes and recordCount, different partition into entries:
+    /// the identity of a whole journal must differ (length framing, D1).
+    func testWholeBreakHashDistinguishesEntryPartitions() {
+        let bytes = (0..<46).map { UInt8($0) }
+        func answer(_ lengths: [Int]) -> ApexJournalAnswer<ApexBolusRecord> {
+            var offset = 0
+            let reads = lengths.map { length -> ApexRead<ApexBolusRecord> in
+                let frame = ApexResponseFrame(Array(bytes[offset..<offset + length]))
+                offset += length
+                // ApexBolusRecord is never inspected by the hash; any record value works.
+                return ApexRead(frame, ApexBolusRecord(index: 0, clockSeconds: 0, rawRequested: 0, rawDelivered: 0))
+            }
+            return ApexJournalAnswer(reads, recordCount: 2)
+        }
+        XCTAssertNotEqual(
+            BolusReconciliation.wholeBreakHash(answer([22, 24])),
+            BolusReconciliation.wholeBreakHash(answer([24, 22]))
+        )
+    }
 }
 
 /// A journal that does not lay over the cells is new when the pump holds fewer records than it did, or when

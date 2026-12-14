@@ -156,9 +156,10 @@ public final class BolusReconciliation {
         wholeLock.unlock()
     }
 
-    /// The identity of a whole journal for the break count: FNV-1a 64 over `recordCount` and every frame byte.
+    /// The identity of a whole journal for the break count: FNV-1a 64 over `recordCount`, the entry count,
+    /// each frame's byte count and every frame byte, so the same bytes partitioned differently differ.
     /// The daily statistics are not in it: they move at every heartbeat while the journal stands.
-    private func wholeBreakHash(_ whole: ApexJournalAnswer<ApexBolusRecord>) -> String {
+    static func wholeBreakHash(_ whole: ApexJournalAnswer<ApexBolusRecord>) -> String {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         func feed(_ byte: UInt8) {
             hash ^= UInt64(byte)
@@ -169,7 +170,17 @@ public final class BolusReconciliation {
             feed(UInt8(count & 0xFF))
             count >>= 8
         }
+        var entryCount = UInt64(whole.entries.count)
+        for _ in 0..<(64 / 8) {
+            feed(UInt8(entryCount & 0xFF))
+            entryCount >>= 8
+        }
         for entry in whole.entries {
+            var length = UInt32(entry.frame.raw.count)
+            for _ in 0..<(32 / 8) {
+                feed(UInt8(length & 0xFF))
+                length >>= 8
+            }
             for byte in entry.frame.raw { feed(byte) }
         }
         return String(hash, radix: 16)
@@ -181,7 +192,7 @@ public final class BolusReconciliation {
     /// such a break is never forced.
     func noteWholeBreak(serial: String) -> Int {
         guard let whole = judgedWholeJournal(for: serial) else { return 0 }
-        let hash = wholeBreakHash(whole)
+        let hash = Self.wholeBreakHash(whole)
         do {
             return try store.transaction {
                 let stored = store.state(serial, Self.breakCountKey).flatMap(Int.init) ?? 0
