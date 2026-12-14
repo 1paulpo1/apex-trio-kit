@@ -67,6 +67,24 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(throttle.offer(found, nowMs: 1_010), found)
     }
 
+    func testTheScanThrottleForwardsAfterTheClockGoesBackwards() {
+        var throttle = ApexScanner.Throttle()
+        let found = ApexScanner.Found(name: "Apex", address: "one")
+        XCTAssertEqual(throttle.offer(found, nowMs: 1_000), found)
+        XCTAssertEqual(throttle.offer(found, nowMs: 900), found)
+        XCTAssertNil(throttle.offer(found, nowMs: 1_000))
+        XCTAssertEqual(throttle.offer(found, nowMs: 1_150), found)
+    }
+
+    func testStoppingTheScannerClearsTheScanThrottle() {
+        let scanner = ApexScanner()
+        let found = ApexScanner.Found(name: "Apex", address: "one")
+        XCTAssertEqual(scanner.throttle.offer(found, nowMs: 1_000), found)
+        scanner.stop()
+        scanner.queue.sync {}
+        XCTAssertEqual(scanner.throttle.offer(found, nowMs: 1_010), found)
+    }
+
     func testAPairingRefusalIsReportedThroughTheCompletion() {
         let link = TestLink()
         link.isConnected = false

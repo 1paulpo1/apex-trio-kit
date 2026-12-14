@@ -640,7 +640,7 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
     /// screen can use them, and each pass is a hop to the main queue. The first advertisement of a
     /// peripheral always passes at once, so the pairing screen does not wait.
     struct Throttle {
-        private var seen: [String: (found: Found, lastForwardedMs: Int)] = [:]
+        private var seen: [String: Int] = [:]
         private let windowMs: Int
 
         init(windowMs: Int = 250) {
@@ -648,14 +648,15 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
         }
 
         /// The advertisement to pass on, or nothing when this peripheral was passed on within the
-        /// window: what was heard latest is kept, and the next pass carries the latest heard then.
+        /// window: held advertisements are dropped, and the next pass carries the first
+        /// advertisement after the window.
         mutating func offer(_ found: Found, nowMs: Int) -> Found? {
             let key = found.address
-            if let entry = seen[key], nowMs - entry.lastForwardedMs < windowMs {
-                seen[key] = (found, entry.lastForwardedMs)
-                return nil
+            if let lastForwardedMs = seen[key] {
+                let elapsed = nowMs - lastForwardedMs
+                if elapsed >= 0 && elapsed < windowMs { return nil }
             }
-            seen[key] = (found, nowMs)
+            seen[key] = nowMs
             return found
         }
 
@@ -664,11 +665,11 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
         }
     }
 
-    private let queue = DispatchQueue(label: "apex.bluetooth.scan")
+    let queue = DispatchQueue(label: "apex.bluetooth.scan")
     private var central: CBCentralManager?
     private var onFound: ((Found) -> Void)?
     private var scanning = false
-    private var throttle = Throttle()
+    var throttle = Throttle()
     private let nowMs: () -> Int
 
     public init(nowMs: @escaping () -> Int = { Int((Date().timeIntervalSince1970 * 1000.0).rounded(.down)) }) {
