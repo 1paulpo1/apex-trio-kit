@@ -86,12 +86,14 @@ final class TestLink: ApexLink {
 final class CollectingLog: ApexLog {
 
     private(set) var lines: [String] = []
+    private(set) var deepLines: [String] = []
 
     func debug(_ message: String) { lines.append("D " + message) }
     func info(_ message: String) { lines.append("I " + message) }
     func warn(_ message: String) { lines.append("W " + message) }
     func error(_ message: String) { lines.append("E " + message) }
     func trace(_ message: String) { lines.append("I " + message) }
+    func deep(_ message: String) { deepLines.append(message) }
 
     /// The names of the trace events written so far, in order.
     func tracedEvents() -> [String] {
@@ -110,6 +112,7 @@ final class TestPreferences: ApexPreferences {
     var heartbeatPeriod = 5
     var alarmDuration = ApexSettings.alarmDurationNormal
     var traceEnabled = true
+    var deepLogging = false
     var pumpRegisteredAtMs = 0
     var btPassword = "000000"
     var btPasswordAlternate = ""

@@ -385,6 +385,26 @@ final class ApexTraceChannelTests: XCTestCase {
         XCTAssertTrue(log.traces[0].contains("APXT|"))
         XCTAssertTrue(log.infos.isEmpty)
     }
+
+    func testDeepChunkFormatsAndGatesOnDeepLoggingOnly() {
+        let log = CollectingLog()
+        let preferences = TestPreferences()
+        let trace = ApexTrace(log, preferences, TestTime())
+        // Off by default: nothing emitted, no sequence consumed.
+        trace.deepChunk("RX", [0xAA, 0x02, 0xFF])
+        XCTAssertTrue(log.deepLines.isEmpty)
+        // On, with APXT trace disabled: still emitted, APXT-shaped with DEEP marker.
+        preferences.traceEnabled = false
+        preferences.deepLogging = true
+        trace.deepChunk("RX", [0xAA, 0x02, 0xFF])
+        XCTAssertEqual(log.deepLines.count, 1)
+        let line = log.deepLines[0]
+        XCTAssertTrue(line.hasPrefix("DEEP|1|"), line)
+        XCTAssertTrue(line.contains("|RX|len=3|"), line)
+        XCTAssertTrue(line.hasSuffix("aa 02 ff"), line)  // ApexFrame.hex is lowercase spaced
+        XCTAssertEqual(line.split(separator: "|", omittingEmptySubsequences: false)[3], "1")  // gated-off call consumed no seq
+        XCTAssertTrue(log.tracedEvents().isEmpty)
+    }
 }
 
 final class ReadAgainTests: XCTestCase {

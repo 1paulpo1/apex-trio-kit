@@ -81,6 +81,18 @@ public final class ApexTrace {
         log.trace(body)
     }
 
+    public func deepChunk(_ direction: String, _ bytes: [UInt8]) {
+        guard preferences.deepLogging else { return }
+        lock.lock()
+        seq += 1
+        let capturedSeq = seq
+        let capturedSession = session
+        let nowMs = time.nowMs()
+        lock.unlock()
+        let body = "\(Self.markerDeep)|\(Self.version)|\(nowMs)|\(capturedSeq)|\(run)s\(capturedSession)|\(Self.clean(direction))|len=\(bytes.count)|\(ApexFrame.hex(bytes))"
+        log.deep(body)
+    }
+
     /// Begin a connection, counted from the asking: failing to connect is part of what it costs.
     public func sessionOpen(_ reason: String) {
         lock.lock()
@@ -158,6 +170,8 @@ public final class ApexTrace {
 
     /// What a reader greps for. Deliberately unlike any word the ordinary log uses.
     public static let marker = "APXT"
+
+    static let markerDeep = "DEEP"
 
     /// Bumped when the shape of a line changes, so an old report refuses a new log loudly.
     public static let version = 1
