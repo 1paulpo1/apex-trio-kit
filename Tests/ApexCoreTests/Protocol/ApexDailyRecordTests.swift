@@ -72,4 +72,18 @@ final class ApexDailyRecordTests: XCTestCase {
         let wentBack = [day(0.0, 0.1, 0.0, today), day(0.5, 5.1, 0.5, noDate, index: 1)]
         XCTAssertNil(ApexDailyRecord.indexOfKept(wentBack, kept))
     }
+
+    /// The daily-statistics answer at the same break: slot 0 is 14.12 with a 6.4 U bolus
+    /// field, slot 1 carries a month-09 date.
+    func testTheAnswerOf20261214Decode() throws {
+        let today = try XCTUnwrap(ApexDailyRecord.decode(ApexResponseFrame(hexToBytes(
+            "AA 12 64 A3 26 00 00 01 00 00 01 00 1A 0C 0E 00 74 69"))))
+        XCTAssertEqual(today.bolusUnits, 6.4, accuracy: 1e-9)
+        XCTAssertEqual(today.dayClockSeconds, UtcClock.seconds(year: 2026, month: 12, day: 14))
+
+        let older = try XCTUnwrap(ApexDailyRecord.decode(ApexResponseFrame(hexToBytes(
+            "AA 12 64 A3 26 01 19 03 75 02 00 00 1A 09 0C 00 4C 24"))))
+        XCTAssertEqual(older.bolusUnits, 19.825, accuracy: 1e-9)
+        XCTAssertEqual(older.dayClockSeconds, UtcClock.seconds(year: 2026, month: 9, day: 12))
+    }
 }

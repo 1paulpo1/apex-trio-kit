@@ -542,6 +542,25 @@ final class BrokenRecordTests: XCTestCase {
         // With nothing kept every flickering record counts.
         XCTAssertEqual(BrokenRecord.brokenBolus(withNew, kept: nil).count, 2)
     }
+
+    /// At the start after the 2026-12-14 break the pump's slots 1–3 (month 09) no longer match
+    /// the December copy kept: they flicker against it, slot 4 is past the kept copy and does not.
+    func testClosedDaysThatNoLongerMatchTheCopyAtTheStartAreBroken() {
+        let kept = [
+            JournalBench.day(bolusRaw: 256, dayOfMonth: 14, index: 0, month: 12).frame.raw,
+            JournalBench.day(bolusRaw: 800, dayOfMonth: 13, index: 1, month: 12).frame.raw,
+            JournalBench.day(bolusRaw: 810, dayOfMonth: 12, index: 2, month: 12).frame.raw,
+            JournalBench.day(bolusRaw: 820, dayOfMonth: 11, index: 3, month: 12).frame.raw,
+        ]
+        let answer = ApexJournalAnswer([
+            JournalBench.day(bolusRaw: 256, dayOfMonth: 14, index: 0, month: 12),
+            JournalBench.day(bolusRaw: 793, dayOfMonth: 12, index: 1, month: 9),
+            JournalBench.day(bolusRaw: 840, dayOfMonth: 11, index: 2, month: 9),
+            JournalBench.day(bolusRaw: 1120, dayOfMonth: 10, index: 3, month: 9),
+            JournalBench.day(bolusRaw: 900, dayOfMonth: 9, index: 4, month: 9),
+        ], recordCount: 5)
+        XCTAssertEqual(BrokenRecord.brokenDay(answer, kept: kept, closedToo: true).map { $0.frame.recordIndex }, [1, 2, 3])
+    }
 }
 
 final class DayWindowTests: XCTestCase {

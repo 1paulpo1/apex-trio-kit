@@ -327,7 +327,7 @@ final class JournalBench {
     }
 
     /// A day of November 2026, `dayOfMonth`, with the bolus field at `bolusRaw` steps, at `index` of its answer.
-    static func day(bolusRaw: Int, dayOfMonth: Int, index: Int, basalRaw: Int = 0, tbrRaw: Int = 0) -> ApexRead<ApexDailyRecord> {
+    static func day(bolusRaw: Int, dayOfMonth: Int, index: Int, month: Int = 11, basalRaw: Int = 0, tbrRaw: Int = 0) -> ApexRead<ApexDailyRecord> {
         var raw = [UInt8](repeating: 0, count: ApexDailyRecord.recordSize)
         raw[0] = ApexResponseFrame.marker
         raw[1] = 0x12
@@ -338,7 +338,7 @@ final class JournalBench {
         raw[6] = UInt8(bolusRaw & 0xFF); raw[7] = UInt8((bolusRaw >> 8) & 0xFF)
         raw[8] = UInt8(basalRaw & 0xFF); raw[9] = UInt8((basalRaw >> 8) & 0xFF)
         raw[10] = UInt8(tbrRaw & 0xFF); raw[11] = UInt8((tbrRaw >> 8) & 0xFF)
-        raw[12] = 26; raw[13] = 11; raw[14] = UInt8(dayOfMonth)
+        raw[12] = 26; raw[13] = UInt8(month); raw[14] = UInt8(dayOfMonth)
         let frame = ApexResponseFrame(raw)
         return ApexRead(frame, ApexDailyRecord.decode(frame)!)
     }
