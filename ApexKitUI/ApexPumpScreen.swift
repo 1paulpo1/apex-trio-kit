@@ -162,6 +162,11 @@ final class ApexPumpScreenModel: ObservableObject {
         if batteryText != newBatteryText { batteryText = newBatteryText }
         if connectionText != newConnectionText { connectionText = newConnectionText }
         if pumpLines != pumpNow { pumpLines = pumpNow }
+
+        let newHeartbeatPeriod = ApexConst.heartbeatPeriod(state.heartbeatPeriod)
+        if heartbeatPeriod != newHeartbeatPeriod { heartbeatPeriod = newHeartbeatPeriod }
+        if tracePublicInLog != state.tracePublicInLog { tracePublicInLog = state.tracePublicInLog }
+        if deepLogging != state.deepLogging { deepLogging = state.deepLogging }
     }
 
     func setHeartbeatPeriod(_ minutes: Int) {

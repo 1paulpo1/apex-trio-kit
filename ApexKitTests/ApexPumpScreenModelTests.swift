@@ -37,14 +37,34 @@ final class ApexPumpScreenModelTests: XCTestCase {
     func testDeepLoggingStartsOffAndTogglePersistsToManagerState() {
         let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
         let model = ApexPumpScreenModel(manager)
-        defer {
-            model.close()
-            model.close()
-        }
+        defer { model.close() }
 
         XCTAssertFalse(model.deepLogging)
         model.setDeepLogging(true)
         XCTAssertTrue(manager.settings.state.deepLogging)
         XCTAssertTrue(model.deepLogging)
+    }
+
+    func testReadingResyncsSettingsFieldsChangedBehindTheModel() {
+        var state = ApexManagerState()
+        state.heartbeatPeriod = 3
+        state.tracePublicInLog = true
+        state.deepLogging = true
+        let manager = ApexPumpManager(state: state, passwords: ApexMemoryPasswordStore())
+        let model = ApexPumpScreenModel(manager)
+        defer { model.close() }
+        // Init seeding already reflects the pre-set state for the two Bools.
+        XCTAssertTrue(model.tracePublicInLog)
+        XCTAssertTrue(model.deepLogging)
+        // Change all three behind the model, then read() must re-sync them.
+        manager.settings.update {
+            $0.heartbeatPeriod = 6
+            $0.tracePublicInLog = false
+            $0.deepLogging = false
+        }
+        model.open()
+        XCTAssertEqual(model.heartbeatPeriod, 6)
+        XCTAssertFalse(model.tracePublicInLog)
+        XCTAssertFalse(model.deepLogging)
     }
 }
