@@ -41,8 +41,22 @@ final class ApexPumpScreenModel: ObservableObject {
     private var timer: Timer?
     private var openCount = 0
 
+    /// Seam for tests: production writes through the driver, which re-checks its blockers at
+    /// apply time and reports a refusal as a failure.
+    var settingsWriter: (@escaping (inout ApexSettings) -> Void, @escaping (ApexFailure?) -> Void) -> Void
+
+    /// A change made while a write is in flight, queued behind it (composed, so the latest
+    /// change to a field wins). Depth 1: further changes compose onto it.
+    private var pendingSettingsChange: ((inout ApexSettings) -> Void)?
+    /// The settings to show while a write is in flight: the displayed settings with the
+    /// in-flight and queued changes applied, so the pickers never snap back.
+    private var pendingSettingsOverlay: ApexSettings?
+
     init(_ pumpManager: ApexPumpManager) {
         self.pumpManager = pumpManager
+        settingsWriter = { change, completion in
+            pumpManager.driver.changeSettings(change, completion: completion)
+        }
         heartbeatPeriod = ApexConst.heartbeatPeriod(pumpManager.settings.state.heartbeatPeriod)
         read()
     }
@@ -81,7 +95,8 @@ final class ApexPumpScreenModel: ObservableObject {
     }
 
     var canChangeSettings: Bool {
-        settingsDisabledReason == nil && !settingsBusy && !busy && !actionBusy
+        // Not `!settingsBusy`: a change during a write is queued behind it, see `changeSettings`.
+        settingsDisabledReason == nil && !busy && !actionBusy
     }
 
     private func read() {
@@ -95,7 +110,9 @@ final class ApexPumpScreenModel: ObservableObject {
         let newPumpLocked = pump.locked
         let newHasAlarm = !pump.activeAlarmCodes.isEmpty
         let newUnsupported = pump.unsupported
-        let newSettings = pump.settings
+        // While a write is in flight the overlay stands in for the pump's settings, which
+        // have not caught up yet; every other value still comes from the pump.
+        let newSettings = (settingsBusy ? pendingSettingsOverlay : nil) ?? pump.settings
         let newBatteryVolts = pump.statusV2?.batteryVolts
         let newBatteryPercent = pump.batteryPercent
 
@@ -166,15 +183,63 @@ final class ApexPumpScreenModel: ObservableObject {
     }
 
     func changeSettings(_ change: @escaping (inout ApexSettings) -> Void) {
+        // `canChangeSettings` no longer includes `settingsBusy`: a change made while a write
+        // is in flight is queued behind it instead of being dropped silently. The persistent
+        // blockers (and `busy`/`actionBusy`) still refuse here as before; a queued change that
+        // meanwhile meets a new blocker is refused by the driver at apply time and surfaces
+        // through `settingsError` on the completion path below.
         guard canChangeSettings else { return }
+        if settingsBusy {
+            if let previous = pendingSettingsChange {
+                pendingSettingsChange = { settings in
+                    previous(&settings)
+                    change(&settings)
+                }
+            } else {
+                pendingSettingsChange = change
+            }
+            if var overlay = pendingSettingsOverlay ?? settings ?? pumpManager.driver.pumpState.settings {
+                change(&overlay)
+                pendingSettingsOverlay = overlay
+                settings = overlay
+            }
+            return
+        }
+        startSettingsWrite(change)
+    }
+
+    /// Start the one write in flight, showing `change` optimistically over the current settings.
+    private func startSettingsWrite(_ change: @escaping (inout ApexSettings) -> Void) {
         settingsBusy = true
         settingsError = nil
-        pumpManager.driver.changeSettings(change) { [weak self] failure in
+        if var overlay = settings ?? pumpManager.driver.pumpState.settings {
+            change(&overlay)
+            pendingSettingsOverlay = overlay
+            settings = overlay
+        }
+        settingsWriter(change) { [weak self] failure in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.settingsBusy = false
-                if let failure { self.settingsError = failure.text }
-                self.read()
+                if let failure {
+                    // The queued change goes with the failure: dropped, but the error is shown
+                    // and the display reverts to the pump's settings.
+                    self.settingsBusy = false
+                    self.settingsError = failure.text
+                    self.pendingSettingsChange = nil
+                    self.pendingSettingsOverlay = nil
+                    self.read()
+                } else if let pending = self.pendingSettingsChange {
+                    self.pendingSettingsChange = nil
+                    // Re-overlay from the now-current settings for the queued write, which
+                    // starts inside this same hop so exactly one write stays in flight.
+                    self.pendingSettingsOverlay = nil
+                    self.read()
+                    self.startSettingsWrite(pending)
+                } else {
+                    self.settingsBusy = false
+                    self.pendingSettingsOverlay = nil
+                    self.read()
+                }
             }
         }
     }
@@ -795,7 +860,7 @@ struct ApexPumpDriverView: View {
                     Text("Set up the pump for the app")
                         .frame(maxWidth: .infinity)
                 }
-                    .disabled(!model.canChangeSettings)
+                    .disabled(!model.canChangeSettings || model.settingsBusy)
                 if model.busy { ProgressView() }
             }
         }
