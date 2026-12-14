@@ -85,7 +85,9 @@ extension ApexPumpManager {
                 } else {
                     self.rollbackPairing(snapshot)
                     self.link.release("pairing failed")
-                    done(refused ? "The pump refused the password." : "The pump did not answer. Check the serial number and keep the pump near the phone.")
+                    done(refused
+                        ? String(localized: "The pump refused the password.", comment: "Apex pairing failure when the pump refuses the password")
+                        : String(localized: "The pump did not answer. Check the serial number and keep the pump near the phone.", comment: "Apex pairing failure when the pump does not answer"))
                 }
             }
         }
@@ -108,7 +110,7 @@ extension ApexPumpManager {
         driver.endPairing()
         link.release("pairing cancelled")
         rollbackPairing(snapshot)
-        done("Pairing was cancelled.")
+        done(String(localized: "Pairing was cancelled.", comment: "Apex pairing message when pairing is cancelled"))
     }
 
     /// Give the pump a new random Bluetooth password, in its turn: the driver stores both readings the
