@@ -400,9 +400,18 @@ final class ApexPumpScreenModelTests: XCTestCase {
         // The harness baseline (applied before the model was created) is active delivery, no
         // alarm, link down. The first read in `init` establishes that baseline silently; the
         // seam is swapped for a collector afterwards, so every post below is a transition.
+        // The seam has no injection point at `init` (its default posts for real), so the init
+        // read's own silence is not observable here and is pinned only through the pure
+        // builder's nil-baseline case below; installing the collector before the first
+        // `open()` pins that read's silence directly.
         let harness = screenModelHarness()
         var announcements: [String] = []
         harness.model.announce = { announcements.append($0) }
+
+        // First `open()` read, collector already installed: categories unchanged, no post.
+        harness.model.open()
+        harness.model.close()
+        XCTAssertEqual(announcements, [])
 
         func apply(
             scheduledBasalRate: Double = 0.65, suspended: Bool = false, tbrActive: Bool = false,
