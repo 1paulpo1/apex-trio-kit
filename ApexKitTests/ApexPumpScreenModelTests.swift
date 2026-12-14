@@ -343,6 +343,13 @@ final class ApexPumpScreenModelTests: XCTestCase {
         XCTAssertEqual(harness.model.alarmCount, 2)
     }
 
+    func testAlarmTextShowsTheCountOnlyAboveOne() {
+        // The one alarm text shared by the banner and the announcement, byte-identical to
+        // the two constructions it replaced.
+        XCTAssertEqual(ApexPumpScreenModel.alarmText(alarmCount: 1), "Pump alarm")
+        XCTAssertEqual(ApexPumpScreenModel.alarmText(alarmCount: 2), "Pump alarm (2)")
+    }
+
     func testControlsStayEnabledWhileSettingsAreBusy() {
         let harness = screenModelHarness()
         XCTAssertTrue(harness.model.canChangeSettings)
@@ -475,6 +482,36 @@ final class ApexPumpScreenModelTests: XCTestCase {
             previousConnection: .notConnected, connection: .notConnected, connectionText: "Not connected",
             previousAlarm: false, alarm: false, alarmText: "Pump alarm cleared"
         ))
+
+        // Connected (link up, no answer yet) -> updated (first answer landed): silent, so
+        // bring-up does not post "Connected" and then "Connected · updated …" in succession.
+        // Delivery and alarm are held constant to isolate the connection transition.
+        XCTAssertNil(ApexPumpScreenModel.announcementText(
+            previousDelivery: .active, delivery: .active, deliverySpokenText: "0.65 units per hour",
+            previousConnection: .connected, connection: .updated, connectionText: "Connected · updated just now",
+            previousAlarm: false, alarm: false, alarmText: "Pump alarm cleared"
+        ))
+
+        // The category is still stored as updated after that silent step, so a later move to
+        // no-data announces once.
+        XCTAssertEqual(
+            ApexPumpScreenModel.announcementText(
+                previousDelivery: .active, delivery: .active, deliverySpokenText: "0.65 units per hour",
+                previousConnection: .updated, connection: .stale, connectionText: "Connected, no data",
+                previousAlarm: false, alarm: false, alarmText: "Pump alarm cleared"
+            ),
+            "Connected, no data"
+        )
+
+        // Every other connection transition still announces, including connecting -> connected.
+        XCTAssertEqual(
+            ApexPumpScreenModel.announcementText(
+                previousDelivery: .active, delivery: .active, deliverySpokenText: "0.65 units per hour",
+                previousConnection: .connecting, connection: .connected, connectionText: "Connected",
+                previousAlarm: false, alarm: false, alarmText: "Pump alarm cleared"
+            ),
+            "Connected"
+        )
 
         // Delivery and connection changing together: one joined text for the one post.
         XCTAssertEqual(

@@ -225,13 +225,9 @@ final class ApexPumpScreenModel: ObservableObject {
             ? Self.reservoirSpoken(units: pump.reservoirUnits)
             : Self.reservoirSpoken(units: nil)
         let newBatterySpokenText = Self.batterySpoken(volts: newBatteryVolts, percent: newBatteryPercent)
-        let newAlarmAnnouncementText: String
-        if newHasAlarm {
-            let base = String(localized: "Pump alarm", comment: "Apex banner shown while a pump alarm is active")
-            newAlarmAnnouncementText = newAlarmCount > 1 ? "\(base) (\(newAlarmCount))" : base
-        } else {
-            newAlarmAnnouncementText = String(localized: "Pump alarm cleared", comment: "Apex announcement when the pump alarm is no longer active")
-        }
+        let newAlarmAnnouncementText = newHasAlarm
+            ? Self.alarmText(alarmCount: newAlarmCount)
+            : String(localized: "Pump alarm cleared", comment: "Apex announcement when the pump alarm is no longer active")
 
         var pumpNow: [Line] = []
         pumpNow.append(Line(name: "Serial number", value: state.serialNumber))
@@ -472,10 +468,19 @@ final class ApexPumpScreenModel: ObservableObject {
         }
     }
 
+    /// The pump-alarm text shared by the banner and the announcement: the count is shown
+    /// only when more than one alarm is active.
+    static func alarmText(alarmCount: Int) -> String {
+        let base = String(localized: "Pump alarm", comment: "Apex banner shown while a pump alarm is active")
+        return alarmCount > 1 ? "\(base) (\(alarmCount))" : base
+    }
+
     /// One announcement for the categories that changed in a read, joining their new summary
     /// texts; nil when nothing changed. Nil previous categories are the first read's baseline,
     /// which is silent. The comparison is on categories, not texts, so an exact-text change
-    /// within a category (a rate wiggle, an advancing age) never announces.
+    /// within a category (a rate wiggle, an advancing age) never announces. The one exception
+    /// is connected -> updated: the first answer landing during bring-up stays silent, so the
+    /// two rungs are not announced in successive reads.
     static func announcementText(
         previousDelivery: DeliveryCategory?, delivery: DeliveryCategory, deliverySpokenText: String,
         previousConnection: ConnectionCategory?, connection: ConnectionCategory, connectionText: String,
@@ -484,7 +489,11 @@ final class ApexPumpScreenModel: ObservableObject {
         guard let previousDelivery, let previousConnection, let previousAlarm else { return nil }
         var parts: [String] = []
         if previousDelivery != delivery { parts.append(deliverySpokenText) }
-        if previousConnection != connection { parts.append(connectionText) }
+        // Connected -> updated stays silent (the stored category still advances in `read()`),
+        // so bring-up does not post "Connected" and then "Connected · updated …" in succession.
+        let connectionChanged = previousConnection != connection
+            && !(previousConnection == .connected && connection == .updated)
+        if connectionChanged { parts.append(connectionText) }
         if previousAlarm != alarm { parts.append(alarmText) }
         return parts.isEmpty ? nil : parts.joined(separator: "; ")
     }
@@ -630,8 +639,7 @@ struct ApexPumpScreen: View {
     }
 
     private var alarmBannerText: String {
-        let base = String(localized: "Pump alarm", comment: "Apex banner shown while a pump alarm is active")
-        return model.alarmCount > 1 ? "\(base) (\(model.alarmCount))" : base
+        ApexPumpScreenModel.alarmText(alarmCount: model.alarmCount)
     }
 
     private var headerCard: some View {
