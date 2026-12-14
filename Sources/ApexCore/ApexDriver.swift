@@ -44,6 +44,11 @@ public final class ApexDriver {
     /// Production code never sets it; tests use it to act inside the window before the flag is set.
     var deliverBolusHook: ((@escaping (BolusCommand.Result) -> Void) -> Void)?
 
+    /// Test seam: when set, `pair` hands the hook a completion that ends pairing mode and then
+    /// completes instead of queueing the real pairing turn. Production code never sets it; tests
+    /// use it to settle a pairing without a pump.
+    var pairHook: ((@escaping (Bool, Bool) -> Void) -> Void)?
+
     public var bolusCommandActive: Bool { bolusCommandRunning }
 
     /// An open bolus of ours was never confirmed by the pump: it may hold the dose until the
@@ -295,6 +300,13 @@ public final class ApexDriver {
     public func pair(completion: @escaping (_ answered: Bool, _ refused: Bool) -> Void) {
         let token = link.beginPairing()
         pairingToken = token
+        if let pairHook {
+            pairHook { [self] answered, refused in
+                link.endPairing(token)
+                completion(answered, refused)
+            }
+            return
+        }
         queue.async { [self] in
             let answered = linkUp() && manager.readStatus() != nil
             let refused = !answered && link.passwordRefused

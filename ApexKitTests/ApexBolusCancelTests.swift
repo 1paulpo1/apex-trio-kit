@@ -4,6 +4,13 @@ import LoopKit
 import XCTest
 @testable import ApexKit
 
+/// What a pairing's `done` answered, kept off the test case: `done` arrives on the main
+/// queue while the test waits for it.
+private final class PairingOutcome {
+    var calls = 0
+    var message: String?
+}
+
 /// What the hook captured, kept off the test case so the hook stored on the driver does not
 /// retain the manager (and the test) in a cycle.
 private final class CancelWindow {
@@ -148,5 +155,137 @@ final class ApexBolusCancelTests: XCTestCase {
         XCTAssertEqual(manager.settings.btPassword, "111111")
         XCTAssertFalse(manager.settings.state.onboarded)
         XCTAssertNil(passwords.password(forSerial: "33334444", alternate: false))
+    }
+
+    /// A manager with a pump already paired, as the pairing tests' pre-pair snapshot: serial
+    /// `87654321` at `OLD-ADDR`, passwords `111111`/`222222`, not onboarded.
+    private func pairingManager() -> (manager: ApexPumpManager, passwords: ApexMemoryPasswordStore) {
+        var state = ApexManagerState()
+        state.serialNumber = "87654321"
+        state.pumpAddress = "OLD-ADDR"
+        let passwords = ApexMemoryPasswordStore()
+        let manager = ApexPumpManager(state: state, passwords: passwords)
+        manager.settings.btPassword = "111111"
+        manager.settings.btPasswordAlternate = "222222"
+        return (manager, passwords)
+    }
+
+    /// The pre-pair snapshot after a failed pairing, no attempted password left behind, and the
+    /// attempted serial's store bucket forgotten: seeded contents purged and tombstoned.
+    private func assertPairingRolledBack(
+        _ manager: ApexPumpManager, passwords: ApexMemoryPasswordStore, attemptedSerial: String
+    ) {
+        XCTAssertEqual(manager.settings.state.serialNumber, "87654321")
+        XCTAssertEqual(manager.settings.state.pumpAddress, "OLD-ADDR")
+        XCTAssertEqual(manager.settings.btPassword, "111111")
+        XCTAssertEqual(manager.settings.btPasswordAlternate, "222222")
+        XCTAssertFalse(manager.settings.state.onboarded)
+        XCTAssertNil(passwords.password(forSerial: attemptedSerial, alternate: false))
+        XCTAssertNil(passwords.password(forSerial: attemptedSerial, alternate: true))
+        XCTAssertEqual(passwords.password(forSerial: "87654321", alternate: false), "111111")
+
+        XCTAssertNil(manager.store.state(attemptedSerial, "k"))
+        XCTAssertTrue(manager.store.cells(attemptedSerial).isEmpty)
+        // Forgotten, not merely purged: a fresh write for the serial is dropped.
+        manager.store.putState(attemptedSerial, "k", "fresh")
+        XCTAssertNil(manager.store.state(attemptedSerial, "k"))
+    }
+
+    @MainActor
+    func testPairingAnsweredCommitsSerialPasswordOnboardingAndPurgesTheStore() {
+        let (manager, passwords) = pairingManager()
+        let attemptedSerial = "13572468"
+        // Stale contents under the attempted serial, as a pump paired long ago left behind:
+        // a successful pairing activates the serial, which purges them.
+        manager.store.activatePump(attemptedSerial)
+        manager.store.putState(attemptedSerial, "k", "stale")
+        _ = manager.store.putCell(attemptedSerial, BolusCell(seq: 7))
+        XCTAssertEqual(manager.store.state(attemptedSerial, "k"), "stale")
+        XCTAssertEqual(manager.store.cells(attemptedSerial).count, 1)
+
+        manager.driver.pairHook = { complete in complete(true, false) }
+        defer { manager.driver.pairHook = nil }
+
+        let outcome = PairingOutcome()
+        let doneFired = expectation(description: "pairing done")
+        manager.pair(address: "NEW-ADDR", serial: attemptedSerial, password: "654321", insulin: nil) { failure in
+            outcome.calls += 1
+            outcome.message = failure
+            doneFired.fulfill()
+        }
+        waitForExpectations(timeout: 5)
+
+        XCTAssertEqual(outcome.calls, 1)
+        XCTAssertNil(outcome.message)
+        XCTAssertTrue(manager.settings.state.onboarded)
+        XCTAssertEqual(manager.settings.state.serialNumber, attemptedSerial)
+        XCTAssertEqual(manager.settings.state.pumpAddress, "NEW-ADDR")
+        XCTAssertEqual(manager.settings.btPassword, "654321")
+        XCTAssertEqual(passwords.password(forSerial: attemptedSerial, alternate: false), "654321")
+
+        XCTAssertNil(manager.store.state(attemptedSerial, "k"))
+        XCTAssertTrue(manager.store.cells(attemptedSerial).isEmpty)
+        // Activated, not forgotten: the serial takes writes again.
+        manager.store.putState(attemptedSerial, "k", "fresh")
+        XCTAssertEqual(manager.store.state(attemptedSerial, "k"), "fresh")
+    }
+
+    @MainActor
+    func testPairingRefusedByThePumpRollsBackAndDropsTheAttemptedPassword() {
+        let (manager, passwords) = pairingManager()
+        let attemptedSerial = "10293847"
+        // Stale contents under the attempted serial: rollback must forget the bucket.
+        manager.store.activatePump(attemptedSerial)
+        manager.store.putState(attemptedSerial, "k", "stale")
+        _ = manager.store.putCell(attemptedSerial, BolusCell(seq: 7))
+        XCTAssertEqual(manager.store.state(attemptedSerial, "k"), "stale")
+        XCTAssertEqual(manager.store.cells(attemptedSerial).count, 1)
+
+        manager.driver.pairHook = { complete in complete(false, true) }
+        defer { manager.driver.pairHook = nil }
+
+        let outcome = PairingOutcome()
+        let doneFired = expectation(description: "pairing done")
+        manager.pair(address: "NEW-ADDR", serial: attemptedSerial, password: "654321", insulin: nil) { failure in
+            outcome.calls += 1
+            outcome.message = failure
+            doneFired.fulfill()
+        }
+        waitForExpectations(timeout: 5)
+
+        XCTAssertEqual(outcome.calls, 1)
+        XCTAssertEqual(outcome.message, "The pump refused the password.")
+        assertPairingRolledBack(manager, passwords: passwords, attemptedSerial: attemptedSerial)
+    }
+
+    @MainActor
+    func testPairingUnansweredByThePumpRollsBackAndDropsTheAttemptedPassword() {
+        let (manager, passwords) = pairingManager()
+        let attemptedSerial = "57483920"
+        // Stale contents under the attempted serial: rollback must forget the bucket.
+        manager.store.activatePump(attemptedSerial)
+        manager.store.putState(attemptedSerial, "k", "stale")
+        _ = manager.store.putCell(attemptedSerial, BolusCell(seq: 7))
+        XCTAssertEqual(manager.store.state(attemptedSerial, "k"), "stale")
+        XCTAssertEqual(manager.store.cells(attemptedSerial).count, 1)
+
+        manager.driver.pairHook = { complete in complete(false, false) }
+        defer { manager.driver.pairHook = nil }
+
+        let outcome = PairingOutcome()
+        let doneFired = expectation(description: "pairing done")
+        manager.pair(address: "NEW-ADDR", serial: attemptedSerial, password: "654321", insulin: nil) { failure in
+            outcome.calls += 1
+            outcome.message = failure
+            doneFired.fulfill()
+        }
+        waitForExpectations(timeout: 5)
+
+        XCTAssertEqual(outcome.calls, 1)
+        XCTAssertEqual(
+            outcome.message,
+            "The pump did not answer. Check the serial number and keep the pump near the phone."
+        )
+        assertPairingRolledBack(manager, passwords: passwords, attemptedSerial: attemptedSerial)
     }
 }
