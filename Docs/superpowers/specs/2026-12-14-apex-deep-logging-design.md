@@ -158,7 +158,7 @@ Tap placement (builder's call, delegated by user):
   `log.deep(line)`. The `DEEP` marker (distinct from `APXT`) makes deep lines
   greppable in exports. Gating inside `deepChunk` on `preferences.deepLogging`
   only — never on `enabled`/`traceEnabled`.
-- Hex via existing `ApexFrame.hex(_:)` (spaced, uppercase). One log call per chunk
+- Hex via existing `ApexFrame.hex(_:)` (spaced, lowercase — `ApexFrame.swift:21`). One log call per chunk
   (RX: as received; TX: the built request frame). No aggregation across chunks.
 
 ### Tap points

@@ -12,14 +12,19 @@
 
 ## Global Constraints
 
-- Work in ApexKit only, worktree `/Users/paul/.apex-worktrees/2026-12-14-dec14-fixes`, branch `feat/dec14-fixes` (already checked out at `2c14a48` + session-summary commit). No Trio-side changes of any kind; no other checkout is touched.
+- Work in ApexKit only, worktree `/Users/paul/.apex-worktrees/2026-12-14-dec14-fixes`, branch `feat/dec14-fixes` (already checked out at/after `e1becba`; code tip `31ba9ca`). No Trio-side changes of any kind; no other checkout is touched.
 - Capture is **verbatim**: no redaction at the tap — TX identity bytes (frame bytes 6..17) and the `0x35` password-change payload (bytes 18..23) are logged as-is (explicit user ruling for research use on own logs; UI copy must warn about it).
 - Persisted toggle, **default off** everywhere: state field default `false`, decode-if-present `?? false`, **no** `currentSchemaVersion` bump.
 - Deep emission is independent of `traceEnabled`/`ApexTrace.enabled`; it is gated only on `preferences.deepLogging`, read live at the tap.
 - Deep lines go through the new `ApexLog.deep` channel: adapter writes `system.notice` + `privacy: .public`, and must **not** call `keep()` or `onProblem` (pump-screen ring and Trio device log stay free of hex soup).
 - Auth traffic is out of scope by construction: no tap in `ApexBluetoothLink` (the `FFC1` password write must never be logged).
 - One log line per chunk; no aggregation, no async dispatch (ordering vs EXCH lines must hold), no reassembly (RX logged exactly as delivered to `onDataReceived`).
-- Verification is local: `swift test` (baseline 574), `xcodebuild -project ApexKit.xcodeproj -scheme ApexCoreTests -destination 'platform=iOS Simulator,name=iPhone 17' test`, and the `ApexKit` scheme for `ApexKitTests` (no checked-in `ApexKitTests` scheme exists — confirm via `-list`).
+- No device capture before Task 3 lands: in intermediate commits `ApexManagerLog` inherits `deep -> trace -> keep()` (800-line ring, private level) until the Task 3 override; final state is correct, intermediate states are bench-only.
+- Verification is local, with these exact invocations (established in Task 3 of the previous plan on this machine):
+  - `swift test` (baseline 574).
+  - `xcodebuild -project ApexKit.xcodeproj -scheme ApexCoreTests -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test` (plain `iPhone 17` does not exist here; only `iPhone 17 Pro` is installed).
+  - `xcodebuild -project ApexKit.xcodeproj -scheme ApexKit -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath ~/Library/Developer/Xcode/DerivedData/Trio-apex-tests -only-testing:ApexKitTests test` (no checked-in `ApexKitTests` scheme exists; the `ApexKit` scheme's TestAction contains it; the pre-built DerivedData supplies LoopKit frameworks standalone builds cannot resolve).
+  - NEVER verify via the Trio workspace schemes: they test the submodule copy under Trio, not this worktree (false-green risk).
 - Commit messages: English imperative with scope prefix, matching repo history.
 
 ## Review Focus
@@ -65,17 +70,18 @@ func testDeepChunkFormatsAndGatesOnDeepLoggingOnly() {
     let line = log.deepLines[0]
     XCTAssertTrue(line.hasPrefix("DEEP|1|"), line)
     XCTAssertTrue(line.contains("|RX|len=3|"), line)
-    XCTAssertTrue(line.hasSuffix("aa 02 ff"), line)
+    XCTAssertTrue(line.hasSuffix("aa 02 ff"), line)  // ApexFrame.hex is lowercase spaced
+    XCTAssertEqual(line.split(separator: "|", omittingEmptySubsequences: false)[3], "1")  // gated-off call consumed no seq
     XCTAssertTrue(log.tracedEvents().isEmpty)
 }
 ```
 
-(Adjust the hex-suffix expectation to whatever `ApexFrame.hex` already produces in this codebase — check its case/separator before writing the assertion; the bytes must round-trip through `hexToBytes` in tests.)
+`ApexFrame.hex` produces lowercase space-separated hex (`ApexFrame.swift:21`) — the suffix assertion above is pinned as written.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `swift test --filter SmallRulesTests`
-Expected: FAIL (compile: `deepLogging`/`deepChunk`/`deepLines` do not exist).
+Run: `swift test --filter ApexTraceChannelTests`
+Expected: FAIL (compile: `deepLogging`/`deepChunk`/`deepLines` do not exist). Note: `--filter SmallRulesTests` matches nothing (the class is `ApexTraceChannelTests`) and would pass vacuously — never use it.
 
 - [ ] **Step 3: Add the channel and preference**
 
@@ -83,25 +89,31 @@ Expected: FAIL (compile: `deepLogging`/`deepChunk`/`deepLines` do not exist).
 public extension add `func deep(_ message: String) { trace(message) }`.
 
 `HostSeams.swift`: add `var deepLogging: Bool { get }` beside `traceEnabled` (:47);
-add a protocol extension default `var deepLogging: Bool { false }` so conformers
-without the property still compile.
+add a `public extension ApexPreferences` default `var deepLogging: Bool { false }`
+(matching `ApexLog.swift:11` visibility) so conformers without the property still compile.
 
-`ApexTrace.swift`: add
+`ApexTrace.swift`: add (mirror `event()`'s lock discipline exactly — read its body
+at :74-77 first: it reads the private stored `session` directly under the lock.
+**Never interpolate `sessionId` while holding `lock`: `sessionId` is a computed
+property that locks the same non-recursive `NSLock` (:55-59) — that deadlocks on
+the first call.** Capture seq/session/time under the lock, unlock, then format
+hex and log outside the lock):
 
 ```swift
 public func deepChunk(_ direction: String, _ bytes: [UInt8]) {
-    if !preferences.deepLogging { return }
+    guard preferences.deepLogging else { return }
     lock.lock()
     seq += 1
-    let body = "\(Self.markerDeep)|\(Self.version)|\(time.nowMs())|\(seq)|\(run)s\(sessionId)|\(Self.clean(direction))|len=\(bytes.count)|\(ApexFrame.hex(bytes))"
+    let capturedSeq = seq
+    let capturedSession = session
+    let nowMs = time.nowMs()
     lock.unlock()
+    let body = "\(Self.markerDeep)|\(Self.version)|\(nowMs)|\(capturedSeq)|\(run)s\(capturedSession)|\(Self.clean(direction))|len=\(bytes.count)|\(ApexFrame.hex(bytes))"
     log.deep(body)
 }
 ```
 
-with `static let markerDeep = "DEEP"` beside `marker`. Mirror `event`'s lock/seq
-discipline exactly (read its current body first; `sessionId` there is a computed
-lock-guarded property — reuse it, do not add a second counter).
+with `static let markerDeep = "DEEP"` beside `marker`.
 
 `Fakes.swift`: `TestPreferences` gains `var deepLogging = false`;
 `CollectingLog` gains `private(set) var deepLines: [String] = []` and
@@ -110,8 +122,8 @@ traffic never enters `lines`/`tracedEvents()`).
 
 - [ ] **Step 4: Run tests**
 
-Run: `swift test --filter SmallRulesTests`
-Expected: PASS.
+Run: `swift test --filter ApexTraceChannelTests`
+Expected: PASS, and the output must show the new test actually executed (count it; "No matching test cases" is a FAIL of this step).
 
 - [ ] **Step 5: Full suite, then commit**
 
@@ -135,35 +147,75 @@ git commit -m "feat(core): add the deep-log channel and deepChunk formatting"
 
 - [ ] **Step 1: Write the failing tests**
 
-Using the file's existing exchange bench, add tests asserting on `log.deepLines`:
+Build ONE shared-instance bench (the existing timing test's separate log/prefs
+pairs would disconnect `deepLines`/`deepLogging` from the exchange — do not copy
+it). Pattern after `SmallRulesTests.swift:490-492`:
 
 ```swift
-func testDeepLoggingCapturesRxChunkTXFrameAndGates() throws {
-    // deepLogging = false (default): a full request/reply exchange emits no deep lines.
-    // deepLogging = true: exactly one TX line (bytes == link.writes.first) and one RX
-    // line per scripted reply chunk, in order, before the EXCH done trace line.
+let log = CollectingLog()
+let preferences = TestPreferences()
+let time = TestTime()
+let link = TestLink()
+let trace = ApexTrace(log, preferences, time)
+let exchange = ApexExchange(
+    log, preferences, link, trace, CollectingNotifier(), time, commandTimeoutMs: 50
+)
+link.replies = [hexToBytes(Frames.ack)]
+let answer = exchange.sendControlAndWait(ApexProtocol.ControlOpcode.bolus, payload: [0x28, 0x00])
+```
+
+`Frames.ack` is `"AA 0A 00 A1 55 AA 00 00 EC 39"` (`TestSupport.swift:83`).
+Control sends are single-attempt (no read-retry rule), so one exchange = 1 TX + 1 RX.
+
+Tests to add in `ApexExchangeTimingTests`:
+
+```swift
+func testDeepLoggingOffEmitsNothing() {
+    // bench as above, deepLogging default false
+    _ = exchange.sendControlAndWait(ApexProtocol.ControlOpcode.bolus, payload: [0x28, 0x00])
+    XCTAssertTrue(log.deepLines.isEmpty)
 }
 
-func testDeepLoggingCapturesACrcBrokenReplyChunk() throws {
-    // Script a reply chunk with a corrupted CRC (build a valid frame then flip a byte
-    // after CRC computation via crcMadeGood-style helpers in TestSupport).
-    // Assert: one RX deep line with the exact corrupted bytes, even though the
-    // parser drops the frame and the request times out/retries per existing rules.
+func testDeepLoggingCapturesVerbatimTxAndRxInOrder() {
+    preferences.deepLogging = true
+    let answer = exchange.sendControlAndWait(ApexProtocol.ControlOpcode.bolus, payload: [0x28, 0x00])
+    XCTAssertEqual(answer, .accepted)
+    XCTAssertEqual(log.deepLines.count, 2)
+    // TX line decodes to exactly the written bytes, identity block included.
+    XCTAssertEqual(hexToBytes(String(log.deepLines[0].split(separator: "|").last!)), link.writes[0])
+    XCTAssertEqual(Array(link.writes[0][6..<18]).map { String($0, radix: 16) }, Array("APEX12345678".utf8).map { String($0, radix: 16) })
+    // RX line decodes to the ack chunk as delivered.
+    XCTAssertEqual(hexToBytes(String(log.deepLines[1].split(separator: "|").last!)), hexToBytes(Frames.ack))
+    // Ordering vs EXCH done: shared seq counter — TX seq < RX seq < done seq.
+    let done = try XCTUnwrap(log.lines.first { $0.contains("EXCH|done") })
+    func seq(_ line: String) -> Int { Int(line.split(separator: "|", omittingEmptySubsequences: false)[3]) ?? -1 }
+    XCTAssertLessThan(seq(log.deepLines[0]), seq(log.deepLines[1]))
+    XCTAssertLessThan(seq(log.deepLines[1]), seq(done))
 }
 
-func testDeepLoggingIsIndependentOfTraceEnabled() throws {
-    // preferences.traceEnabled = false, deepLogging = true:
-    // deep lines present, tracedEvents() (APXT) empty.
+func testDeepLoggingCapturesACrcBrokenReplyChunk() {
+    preferences.deepLogging = true
+    var broken = hexToBytes(Frames.ack)
+    broken[broken.count - 1] ^= 0xFF  // corrupt CRC only (never the length byte)
+    link.replies = [broken]
+    let answer = exchange.sendControlAndWait(ApexProtocol.ControlOpcode.bolus, payload: [0x28, 0x00])
+    XCTAssertEqual(answer, .answerBroken)
+    XCTAssertEqual(log.deepLines.count, 2)
+    XCTAssertEqual(hexToBytes(String(log.deepLines[1].split(separator: "|").last!)), broken)
 }
 
-func testDeepTxLineIsVerbatimIncludingIdentity() throws {
-    // deepLogging = true; perform one read; assert the TX deep line's hex decodes
-    // (hexToBytes) to exactly link.writes[0], identity bytes 6..<18 included.
+func testDeepLoggingIsIndependentOfTraceEnabled() {
+    preferences.traceEnabled = false
+    preferences.deepLogging = true
+    _ = exchange.sendControlAndWait(ApexProtocol.ControlOpcode.bolus, payload: [0x28, 0x00])
+    XCTAssertEqual(log.deepLines.count, 2)
+    XCTAssertTrue(log.tracedEvents().isEmpty)
 }
 ```
 
-Name them in the file's existing style; reuse its exchange-construction helper
-verbatim rather than building a second bench.
+Note: the TX tap logs the built frame before `link.write` returns, so a refused
+write would still leave a TX line — the verbatim assertion above deliberately
+uses a successful exchange (valid ack), per spec intent.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -222,8 +274,19 @@ func testDeepLoggingDefaultsFalseWithoutTheKeyAndRoundTrips() throws {
 
 func testDeepOverrideDoesNotTouchTheKeptLines() {
     let log = ApexManagerLog()
+    var problemTold = false
+    log.onProblem = { _ in problemTold = true }
     log.deep("DEEP|1|0|1|r0s0|RX|len=1|aa")
     XCTAssertTrue(log.lines.isEmpty)
+    XCTAssertFalse(problemTold)
+}
+
+func testDeepLoggingGetterFollowsState() {
+    let state = ApexManagerState()
+    let settings = ApexManagerSettings(state)
+    XCTAssertFalse(settings.deepLogging)
+    settings.update { $0.deepLogging = true }
+    XCTAssertTrue(settings.deepLogging)
 }
 ```
 
@@ -232,9 +295,8 @@ func testDeepOverrideDoesNotTouchTheKeptLines() {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `xcodebuild -project ApexKit.xcodeproj -list` (confirm scheme), then
-`xcodebuild -project ApexKit.xcodeproj -scheme ApexKit -destination 'platform=iOS Simulator,name=iPhone 17' test -only-testing:ApexKitTests/ApexManagerStateTests`
-Expected: FAIL (no such property/method).
+Run: `xcodebuild -project ApexKit.xcodeproj -scheme ApexKit -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath ~/Library/Developer/Xcode/DerivedData/Trio-apex-tests -only-testing:ApexKitTests/ApexManagerStateTests test`
+Expected: FAIL (no such property/method). (No `ApexKitTests` scheme exists — the `ApexKit` scheme's TestAction contains it; the seeded DerivedData supplies LoopKit frameworks. Never verify via Trio workspace schemes: they test the submodule copy, not this worktree.)
 
 - [ ] **Step 3: Implement**
 
@@ -256,7 +318,7 @@ No `keep("I", …)` call, no `onProblem` — deliberate, per spec (ring protecti
 
 - [ ] **Step 4: Run tests**
 
-Run: the Step 2 xcodebuild command, plus `swift test` in the worktree root.
+Run: the Step 2 xcodebuild command, plus `swift test` in the worktree root (and the `ApexCoreTests` scheme command from Global Constraints if core files changed in this task — they should not).
 Expected: PASS both.
 
 - [ ] **Step 5: Commit**
@@ -278,13 +340,16 @@ git commit -m "feat: persist deepLogging and log deep lines at notice/public wit
 
 - [ ] **Step 1: Write the failing test**
 
-Mirror the existing screen-model toggle test for `tracePublicInLog` (or heartbeatPeriod):
-construct the model over a manager double/state with `deepLogging` unset → model value
-`false`; call `setDeepLogging(true)` → `pumpManager.settings.state.deepLogging == true`.
+There is no existing toggle test to mirror and no manager double (the model init
+takes a concrete `ApexPumpManager`). Use the existing construction in
+`ApexPumpScreenModelTests.swift:9-10` (`ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())`
++ `ApexPumpScreenModel(manager)`, with the same `model.close()` balancing as that
+test): assert `model.deepLogging == false` initially, call `setDeepLogging(true)`,
+assert `manager.settings.state.deepLogging == true` and `model.deepLogging == true`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `xcodebuild -project ApexKit.xcodeproj -scheme ApexKit -destination 'platform=iOS Simulator,name=iPhone 17' test -only-testing:ApexKitTests`
+Run: `xcodebuild -project ApexKit.xcodeproj -scheme ApexKit -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath ~/Library/Developer/Xcode/DerivedData/Trio-apex-tests -only-testing:ApexKitTests test`
 Expected: FAIL (no such property).
 
 - [ ] **Step 3: Implement**
@@ -340,17 +405,21 @@ git commit -m "feat(ui): add the deep BLE logging toggle to the pump screen"
 
 - [ ] **Step 1: Update `Docs/status.md`**
 
-In Known issues / field-test coverage add an entry (builder wording, must state):
+In Known issues / field-test coverage add an entry (builder wording, must state, and must keep the plan's gate strength):
 `deepLogging` exists on this branch, is default-off and persisted, logs verbatim raw
 traffic (serial + any `0x35` payload included) into exports at roughly 1–2 MB/day;
 the on-device capture check (toggle on → one heartbeat + one bolus → export →
-`grep -c "DEEP|"` > 0, lines not `<private>`) is **not yet run** and is a pre-merge
-operator gate on the Trio harness. Do not claim it verified.
+`grep -c "DEEP|"` > 0, lines not `<private>`, at least one full-size frame line
+present **untruncated** (longest legitimate line ≈790 chars), and the TX hex
+**byte-exact** against the known exchange) is **not yet run** and is a pre-merge
+operator gate on the Trio harness; record the observed `DEEP|` count when run.
+Do not claim it verified.
 
 - [ ] **Step 2: Verify and commit**
 
-Run: `grep -n "deepLogging\|DEEP|" Docs/status.md` and `swift test`.
-Expected: entry present; suite still green (docs-only change).
+Run: `grep -n "deepLogging\|DEEP|" Docs/status.md`, both xcodebuild commands from
+Global Constraints, and `swift test`.
+Expected: entry present; all suites still green (docs-only change).
 
 ```bash
 git add Docs/status.md
