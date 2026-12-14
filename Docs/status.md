@@ -134,6 +134,19 @@ post-fix coverage.
   still 0, the `OSLogCapture` scope/level is the blocker to report. Until then the readable
   trace is implemented but unverified on a device.
 
+### Deep logging (`deepLogging`) — device capture not yet verified
+
+- Implemented on `feat/dec14-fixes` (not yet merged into `dev`): `deepLogging` is
+  default-off and persisted, and when on logs verbatim raw traffic (serial + any
+  `0x35` password-change payload included) into exports at roughly 1–2 MB/day.
+- **Known issue / gate:** the on-device capture check has **not yet been run** and
+  is a pre-merge operator gate on the Trio harness: toggle on → one heartbeat +
+  one bolus → export → confirm `grep -c "DEEP|"` > 0, lines not `<private>`, at
+  least one full-size frame line present **untruncated** (longest legitimate
+  line ≈790 chars), and the TX hex **byte-exact** against the known exchange.
+  Record the observed `DEEP|` count when run. Until then deep logging is
+  implemented but unverified on a device.
+
 ### Code limitations
 
 - Low reservoir is a pump-side setting. Trio writes it; it does not create an app-side low-reservoir
