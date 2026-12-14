@@ -441,8 +441,12 @@ final class ApexManagerLog: ApexLog {
     }
 
     private func keep(_ level: String, _ message: String) {
-        lock.lock()
+        // Format under `stampLock` (the formatter is shared across instances), then release it
+        // before taking the instance lock, which guards only `kept`.
+        Self.stampLock.lock()
         let stamp = Self.stampFormatter.string(from: Date())
+        Self.stampLock.unlock()
+        lock.lock()
         kept.append("\(stamp) \(level) \(message)")
         if kept.count > Self.linesKept { kept.removeFirst(kept.count - Self.linesKept) }
         lock.unlock()
@@ -469,6 +473,9 @@ final class ApexManagerLog: ApexLog {
         keep("E", message)
         onProblem?(message)
     }
+
+    /// Guards `stampFormatter`, shared across instances; the instance `lock` guards only `kept`.
+    private static let stampLock = NSLock()
 
     private static let stampFormatter = ISO8601DateFormatter()
 

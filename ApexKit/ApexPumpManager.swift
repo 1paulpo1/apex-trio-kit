@@ -171,7 +171,8 @@ public final class ApexPumpManager: DeviceManager {
     /// starts the next operation only after this one is done: operations complete in submission
     /// order, not merely begin in it. The delegate is taken here, at this operation's turn,
     /// through the same `notify` hop as before, and the continuation is resumed on every path,
-    /// forgotten or deallocated included, so the chain never stalls. An issue is dropped when the
+    /// forgotten or deallocated included, except a delegate call that never returns, which stalls
+    /// the chain by design (FIFO ordering). An issue is dropped when the
     /// forgotten flag is set — checked here and again inside the `@MainActor` task, immediately
     /// before delivery, so an issue submitted before `teardown()` but not yet delivered goes
     /// nowhere; a retract is exempt at every check and always goes. The `.forget` marker keeps

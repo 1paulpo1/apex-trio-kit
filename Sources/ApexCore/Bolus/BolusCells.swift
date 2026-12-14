@@ -39,6 +39,7 @@ public final class BolusCells {
     /// wrote is what the next read here sees. An instance serves one settle (`take`, `keys`, `settled`,
     /// `prune`) and no record-bearing cell is written behind its back in between: a bolus of ours accepted
     /// meanwhile keeps a cell with no bytes, which the journal view filters out.
+    /// Confine an instance to one queue/thread at a time; it is not thread-safe.
     private var cachedJournalCells: [BolusCell]?
 
     public init(_ store: ApexStore, _ serial: String) {
