@@ -386,7 +386,7 @@ final class ApexTraceChannelTests: XCTestCase {
         XCTAssertTrue(log.infos.isEmpty)
     }
 
-    func testDeepChunkFormatsAndGatesOnDeepLoggingOnly() {
+    func testDeepChunkFormatsAndGatesOnDeepLoggingOnly() throws {
         let log = CollectingLog()
         let preferences = TestPreferences()
         let trace = ApexTrace(log, preferences, TestTime())
@@ -398,7 +398,7 @@ final class ApexTraceChannelTests: XCTestCase {
         preferences.deepLogging = true
         trace.deepChunk("RX", [0xAA, 0x02, 0xFF])
         XCTAssertEqual(log.deepLines.count, 1)
-        let line = log.deepLines[0]
+        let line = try XCTUnwrap(log.deepLines.first)
         XCTAssertTrue(line.hasPrefix("DEEP|1|"), line)
         XCTAssertTrue(line.contains("|RX|len=3|"), line)
         XCTAssertTrue(line.hasSuffix("aa 02 ff"), line)  // ApexFrame.hex is lowercase spaced

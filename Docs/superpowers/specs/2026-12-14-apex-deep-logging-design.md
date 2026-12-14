@@ -1,6 +1,7 @@
 # Deep logging (raw BLE sniff) — design
 
-Status: awaiting user approval. Supersedes no prior spec; companion to
+Status: implemented on feat/dec14-fixes (2026-12-14); on-device capture gate pending — see Risks/Verification.
+Supersedes no prior spec; companion to
 `2026-12-14-apex-dec14-fixes-design.md` (the trace opt-in whose channel this reuses).
 
 ## Intent and why
@@ -243,6 +244,8 @@ verify `DEEP|` lines present, byte-exact against a known exchange, and not
   non-research use. Auth password presentation remains structurally excluded.
 - **Current-process scope:** lines before last relaunch never appear in exports;
   UI copy must not promise completeness across force-quits.
+- **Emission order:** Seq allocation happens under lock but emission after unlock, so cross-queue (BLE RX vs driver TX sharing one ApexTrace instance) file order can invert seq order; offline analysis sorts by seq/epoch-ms.
+- **TX tap before write:** TX deep line is emitted before `link.write` returns, so a refused write leaves a TX line for a frame never on the wire; offline analysis must cross-check EXCH outcomes.
 
 ## Out of scope / follow-ups
 
