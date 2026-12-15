@@ -102,6 +102,11 @@ final class ApexAlerts: ApexNotifier {
     }
 }
 
+/// How urgently a pump alarm needs attention on the pump screen.
+enum ApexAlarmSeverity: Equatable {
+    case critical, attention
+}
+
 /// A pump alarm as the app names it. Codes without a confirmed label stay generic.
 struct ApexPumpAlarm: Equatable {
 
@@ -125,6 +130,23 @@ struct ApexPumpAlarm: Equatable {
         case 13: "Change the reservoir now."
         case 14: "The pump's daily insulin limit has been reached. Check the pump."
         default: "The pump reports alarm code \(code). Check the pump and clear the alarm."
+        }
+    }
+
+    var severity: ApexAlarmSeverity {
+        switch code {
+        case 5, 13: .critical
+        default: .attention
+        }
+    }
+
+    var screenTitle: String {
+        switch code {
+        case 3, 5, 13, 14:
+            let stripped = title.hasPrefix("Apex: ") ? String(title.dropFirst(6)) : title
+            return stripped.prefix(1).uppercased() + String(stripped.dropFirst())
+        default:
+            return "Alarm code \(code)"
         }
     }
 }
