@@ -7,28 +7,29 @@ links here. The field-test numbers below are from a single self-experiment, not 
 
 ## State
 
-- Code baseline: `dev` at `32b911c` (wave4 merge `feat/wave4-performance-simplification`; wave3
-  merged at `27bdcf0`, wave2 at `2226859`, wave1 at `d25813e`).
-- Dec-14 fixes: branch `feat/dec14-fixes` at/after `3289cce`, based on `32b911c` and **not yet merged
-  into `dev`** — replay characterization tests for the 2026-12-14 pump answers (`b0084d0`),
-  CodeFault self-heal (`f46775d`, `297e127`), the opt-in readable APXT trace (`9232615`,
-  `3289cce`), and deep BLE logging (`f3bf7aa..936ce8f`; see Deep logging below). `swift test`:
-  580 passing on this branch.
-- Design and plan: `facb949`.
+- Code baseline: `dev` at `b50b8cf` (pump header / active-alarms merge) plus the docs cleanup on
+  top of it. Local `dev` is ahead of `origin/dev` (`32b911c`) and has not been pushed as a release.
+- Merged into `dev`: Waves 1–5, the Dec-14 log-review fixes and deep BLE logging (`460f178`),
+  the low-reservoir pump-screen change, and the header/active-alarms work. `swift test`: 580
+  passing; ApexKitTests: 90 passing in a Trio workspace.
+- Working specs and plans under `Docs/superpowers/` are local documents and are no longer tracked
+  (see `.gitignore`); this file and the dated field logs below are the published record.
 - Automation: none. The GitHub Actions workflow was removed on 2026-12-09 after hosted macOS
   runners repeatedly timed out. The last run (`48290926463`) failed because `core-macos`,
   `xcode-core`, and `trio-integration` were canceled after 15 minutes without a runner.
-- UI-only low-reservoir change: `feat/pump-screen-low-reservoir` at `d195a99`; not merged into `dev`.
-- SyaiKit: public `ru-backend` at `344752c`.
-- Trio harness: `1paulpo1/Trio` branch `trio-apex-xcodeproj`; ApexKit submodule `90d956f`
-  (as of 2026-12-09; not re-checked 2026-12-14), SyaiKit submodule `344752c`. The submodule
-  commit is an ancestor of `dev`, so it remains reachable after the retired feature branch
-  is deleted.
-- Branches: `main` stable, `dev` integration, `feat/*` short-lived.
+- Bench harness: the maintainer's Trio fork. The 2026-12-15 bench build used ApexKit `b50b8cf`
+  and SyaiKit `ee0b433` (SyaiKit PR #5 head); submodule pins for any build live in that Trio
+  commit. Trio has accepted AGPL-3.0 for this integration (nightscout/Trio#1840).
+- Branches: `dev` integration/default, `main` an older snapshot that does not track `dev`,
+  `feat/*` short-lived.
 
 ## Local verification
 
-- Core package: `swift test`.
+- Core package: `swift test` (580 tests).
+- Adapter/UI model: from a Trio checkout root, `CI=true xcodebuild test -workspace
+  Trio.xcworkspace -scheme ApexKit -destination 'platform=iOS Simulator,name=iPhone 16
+  Pro,OS=18.6' -skipPackagePluginValidation -skipMacroValidation -only-testing:ApexKitTests`
+  (90 tests).
 - Core Xcode tests: `xcodebuild -project ApexKit.xcodeproj -scheme ApexCoreTests \
   -destination 'platform=iOS Simulator,name=iPhone 17' test`; Xcode 26.2 or newer.
 - Project format: `objectVersion = 100` (Xcode 26).
@@ -53,6 +54,9 @@ across ApexKit `e7b25bf` (about 14 h) and `20b993c` plus UI-only changes (about 
 Environment: Trio 1.0.2, iOS 27.3, iPhone 16,1, Apex firmware 1.1.1 / protocol 4.12, Syai Ultra CGM.
 The reservoir change is accounted for by the logged delivery; all but about 1 U is scheduled basal in
 the short gaps between temp segments. Raw logs are private; issue #4 is the public summary.
+
+A bench build of `b50b8cf` was produced on 2026-12-15 for on-device testing of the new header and
+active-alarms section; no field coverage is claimed for it until the operator reports results.
 
 A later 7-day log on ApexKit `90d956f` (2026-12-04 to 09) is summarized in
 [Docs/2026-12-09-seven-day-log-observations.md](2026-12-09-seven-day-log-observations.md). It covers
@@ -110,7 +114,7 @@ post-fix coverage.
   02:41–03:00 power intervention or returns its ring in physical order cannot be told from the
   warn-level export (APXT trace `<private>`). See
   [Docs/2026-12-14-seven-day-log-observations.md](2026-12-14-seven-day-log-observations.md) §2.3.
-- Fix on `feat/dec14-fixes` (`f46775d`, `297e127`; not yet merged into `dev`): consecutive
+- Fix merged into `dev` in `460f178` (originally `f46775d`, `297e127` on `feat/dec14-fixes`): consecutive
   breaks of the **same whole bolus journal** (daily statistics excluded — they change every
   heartbeat) are counted in `Reconciliation.run`'s catch, outside the failed transaction and
   only for the journal judged in that attempt; the count survives restart and resets on any
@@ -127,13 +131,13 @@ post-fix coverage.
 
 - The trace has been exported as `<private>` (zero `APXT|` lines in the 07–14.12 export), so the
   Dec-09 SESS/BLE/EXCH validation item is still open.
-- Fix on `feat/dec14-fixes` (`9232615`, `3289cce`; not yet merged into `dev`): trace events go
+- Fix merged into `dev` in `460f178` (originally `9232615`, `3289cce` on `feat/dec14-fixes`): trace events go
   through a dedicated `ApexLog.trace` channel, logged at notice/`.public` **only** when the
   persisted `tracePublicInLog` setting is on (default off; privacy default unchanged), exposed
   as the pump-screen toggle "Readable trace in exported log". Serial fields were removed from
   trace events in the audit.
 - **Known issue / gate:** the Step-9 device capture check has **not been run** — the ApexKit
-  worktree has no Trio harness/pump to capture from. Before merge, the operator must enable the
+  worktree has no Trio harness/pump to capture from. Before relying on trace exports, the operator must enable the
   toggle on a device running the Trio harness built with this ApexKit, let one heartbeat run,
   export the log, and confirm `APXT|` lines are present and not `<private>`. If the count is
   still 0, the `OSLogCapture` scope/level is the blocker to report. Until then the readable
@@ -141,7 +145,7 @@ post-fix coverage.
 
 ### Deep logging (`deepLogging`) — device capture not yet verified
 
-- Implemented on `feat/dec14-fixes` (not yet merged into `dev`): `deepLogging` is
+- Implemented and merged into `dev` in `460f178` (originally on `feat/dec14-fixes`): `deepLogging` is
   default-off and persisted, and when on logs verbatim raw traffic (serial + any
   `0x35` password-change payload included) into exports at roughly 1–2 MB/day.
   For offline analysis, sort by seq/epoch-ms: cross-queue emission can invert file
@@ -149,7 +153,7 @@ post-fix coverage.
   not proof of delivery — cross-check the EXCH outcome for whether the frame was
   actually sent.
 - **Known issue / gate:** the on-device capture check has **not yet been run** and
-  is a pre-merge operator gate on the Trio harness: toggle on → one heartbeat +
+  is an operator verification gate on the Trio harness: toggle on → one heartbeat +
   one bolus → export → confirm `grep -c "DEEP|"` > 0, lines not `<private>`, at
   least one full-size frame line present **untruncated** (longest legitimate
   line ≈790 chars), and the TX hex **byte-exact** against the known exchange.
