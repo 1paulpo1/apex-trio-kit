@@ -384,6 +384,81 @@ final class ApexPumpScreenModelTests: XCTestCase {
         XCTAssertEqual(ApexPumpScreenModel.alarmText(alarmCount: 2), "Pump alarm (2)")
     }
 
+    func testBatteryTextQualifiesPercentAsGauge() {
+        let harness = screenModelHarness()
+        defer { harness.model.close() }
+        // V1 only (2 bars): percent with no volts is still only a gauge.
+        XCTAssertEqual(harness.model.batteryText, "gauge 50%")
+
+        harness.manager.driver.pumpState.applyStatusV2(ApexStatusV2(activeInsulinUnits: 0, batteryVolts: 1.38))
+        harness.model.open()
+        harness.model.close()
+        XCTAssertEqual(harness.model.batteryText, "1.38 V (gauge 52%)")
+
+        harness.manager.driver.pumpState.applyStatusV2(ApexStatusV2(activeInsulinUnits: 0, batteryVolts: 1.26))
+        harness.model.open()
+        harness.model.close()
+        XCTAssertEqual(harness.model.batteryText, "1.26 V (gauge 10%)")
+    }
+
+    func testActiveAlarmCodesPublishSortedDistinctAndUpdateWhileAlarmStaysActive() {
+        let harness = screenModelHarness()
+
+        func apply(activeAlarmCodes: [Int], readAtMs: Int) {
+            let status = ApexStatusV1(
+                activeProfileIndex: 0, clockSeconds: 0, reservoirUnits: 161.9, deliveredTodayUnits: 0,
+                lastStop: nil, tbrElapsedMinutes: 0, scheduledBasalRate: 0.65, suspended: false,
+                locked: false, tbrActive: false, tbrRate: 0, tbrMode: 0, activeAlarmCodes: activeAlarmCodes,
+                tbrDurationMinutes: 0, batteryBars: 2
+            )
+            harness.manager.driver.pumpState.applyStatus(status, raw: [], readAtMs: readAtMs, settings: harness.baseSettings)
+            harness.model.open()
+            harness.model.close()
+        }
+
+        apply(activeAlarmCodes: [43, 42, 42], readAtMs: 2_000)
+        XCTAssertEqual(harness.model.activeAlarmCodes, [42, 43])
+        XCTAssertTrue(harness.model.hasAlarm)
+        XCTAssertEqual(harness.model.alarmCount, 2)
+
+        apply(activeAlarmCodes: [13], readAtMs: 3_000)
+        XCTAssertEqual(harness.model.activeAlarmCodes, [13])
+        XCTAssertTrue(harness.model.hasAlarm)
+        XCTAssertEqual(harness.model.alarmCount, 1)
+    }
+
+    func testBatteryIconAndLowHelpers() {
+        XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: nil), "questionmark.circle")
+        XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 80), "battery.100")
+        XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 5), "battery.0")
+        XCTAssertFalse(ApexPumpScreenModel.batteryIsLow(percent: nil))
+        XCTAssertTrue(ApexPumpScreenModel.batteryIsLow(percent: 10))
+        XCTAssertFalse(ApexPumpScreenModel.batteryIsLow(percent: 11))
+    }
+
+    func testIsTempBasalFollowsDeliveryCategory() {
+        let harness = screenModelHarness()
+        XCTAssertFalse(harness.model.isTempBasal)
+
+        func apply(suspended: Bool = false, tbrActive: Bool = false, tbrRate: Double = 0, readAtMs: Int) {
+            let status = ApexStatusV1(
+                activeProfileIndex: 0, clockSeconds: 0, reservoirUnits: 161.9, deliveredTodayUnits: 0,
+                lastStop: nil, tbrElapsedMinutes: 0, scheduledBasalRate: 0.65, suspended: suspended,
+                locked: false, tbrActive: tbrActive, tbrRate: tbrRate, tbrMode: 0, activeAlarmCodes: [],
+                tbrDurationMinutes: 0, batteryBars: 2
+            )
+            harness.manager.driver.pumpState.applyStatus(status, raw: [], readAtMs: readAtMs, settings: harness.baseSettings)
+            harness.model.open()
+            harness.model.close()
+        }
+
+        apply(tbrActive: true, tbrRate: 1.2, readAtMs: 2_000)
+        XCTAssertTrue(harness.model.isTempBasal)
+
+        apply(suspended: true, readAtMs: 3_000)
+        XCTAssertFalse(harness.model.isTempBasal)
+    }
+
     func testControlsStayEnabledWhileSettingsAreBusy() {
         let harness = screenModelHarness()
         XCTAssertTrue(harness.model.canChangeSettings)
@@ -416,10 +491,10 @@ final class ApexPumpScreenModelTests: XCTestCase {
         )
         XCTAssertEqual(
             ApexPumpScreenModel.batterySpoken(volts: 1.38, percent: 52),
-            "1.38 volts, 52 percent"
+            "1.38 volts, estimated 52 percent"
         )
         XCTAssertEqual(ApexPumpScreenModel.batterySpoken(volts: 1.38, percent: nil), "1.38 volts")
-        XCTAssertEqual(ApexPumpScreenModel.batterySpoken(volts: nil, percent: 52), "52 percent")
+        XCTAssertEqual(ApexPumpScreenModel.batterySpoken(volts: nil, percent: 52), "estimated 52 percent")
         XCTAssertEqual(ApexPumpScreenModel.batterySpoken(volts: nil, percent: nil), "no data")
         XCTAssertEqual(ApexPumpScreenModel.reservoirSpoken(units: 161.9), "161.9 units")
         XCTAssertEqual(ApexPumpScreenModel.reservoirSpoken(units: nil), "no data")

@@ -44,6 +44,7 @@ final class ApexPumpScreenModel: ObservableObject {
     @Published var reservoirSpokenText = ApexPumpScreenModel.reservoirSpoken(units: nil)
     @Published var batterySpokenText = ApexPumpScreenModel.batterySpoken(volts: nil, percent: nil)
     @Published var alarmCount = 0
+    @Published var activeAlarmCodes: [Int] = []
     @Published var pumpLines: [Line] = []
     @Published var heartbeatPeriod: Int
     @Published var tracePublicInLog: Bool
@@ -51,6 +52,7 @@ final class ApexPumpScreenModel: ObservableObject {
     @Published var message = ""
     @Published var busy = false
     @Published var isSuspended = false
+    @Published var isTempBasal = false
     @Published var pumpLocked = false
     @Published var hasAlarm = false
     @Published var unsupported = false
@@ -161,7 +163,8 @@ final class ApexPumpScreenModel: ObservableObject {
         let newInitialized = pump.isInitialized
         let newIsSuspended = pump.isInitialized && pump.suspended
         let newPumpLocked = pump.locked
-        let newHasAlarm = !pump.activeAlarmCodes.isEmpty
+        let newActiveAlarmCodes = Array(Set(pump.activeAlarmCodes)).sorted()
+        let newHasAlarm = !newActiveAlarmCodes.isEmpty
         let newUnsupported = pump.unsupported
         // While a write is in flight the overlay stands in for the pump's settings, which
         // have not caught up yet; every other value still comes from the pump.
@@ -187,16 +190,16 @@ final class ApexPumpScreenModel: ObservableObject {
 
         let newBatteryText: String
         if let volts = newBatteryVolts, let percent = newBatteryPercent {
-            newBatteryText = String(format: "%.2f V (%d%%)", volts, percent)
+            newBatteryText = String(format: "%.2f V (gauge %d%%)", volts, percent)
         } else if let volts = newBatteryVolts {
             newBatteryText = String(format: "%.2f V", volts)
         } else if let percent = newBatteryPercent {
-            newBatteryText = "\(percent)%"
+            newBatteryText = "gauge \(percent)%"
         } else {
             newBatteryText = "—"
         }
 
-        let newAlarmCount = pump.activeAlarmCodes.count
+        let newAlarmCount = newActiveAlarmCodes.count
         let ageSeconds: TimeInterval? = pump.lastConnection > 0
             ? max(0, Date().timeIntervalSince1970 - Double(pump.lastConnection) / 1_000)
             : nil
@@ -225,6 +228,7 @@ final class ApexPumpScreenModel: ObservableObject {
             newDeliveryCategory = .active
             newDeliverySpokenText = Self.deliverySpoken(rate: pump.scheduledBasalRate, suspended: false, temp: false)
         }
+        let newIsTempBasal = newDeliveryCategory == .temporary
         let newReservoirSpokenText = pump.isInitialized
             ? Self.reservoirSpoken(units: pump.reservoirUnits)
             : Self.reservoirSpoken(units: nil)
@@ -245,9 +249,11 @@ final class ApexPumpScreenModel: ObservableObject {
 
         if initialized != newInitialized { initialized = newInitialized }
         if isSuspended != newIsSuspended { isSuspended = newIsSuspended }
+        if isTempBasal != newIsTempBasal { isTempBasal = newIsTempBasal }
         if pumpLocked != newPumpLocked { pumpLocked = newPumpLocked }
         if hasAlarm != newHasAlarm { hasAlarm = newHasAlarm }
         if alarmCount != newAlarmCount { alarmCount = newAlarmCount }
+        if activeAlarmCodes != newActiveAlarmCodes { activeAlarmCodes = newActiveAlarmCodes }
         if unsupported != newUnsupported { unsupported = newUnsupported }
         if settings != newSettings { settings = newSettings }
         if batteryVolts != newBatteryVolts { batteryVolts = newBatteryVolts }
@@ -475,15 +481,38 @@ final class ApexPumpScreenModel: ObservableObject {
         switch (volts, percent) {
         case let (volts?, percent?):
             let voltsText = String(format: "%.2f", volts)
-            return String(localized: "\(voltsText) volts, \(percent) percent", comment: "Apex spoken pump battery charge")
+            return String(localized: "\(voltsText) volts, estimated \(percent) percent", comment: "Apex spoken pump battery charge, percent qualified as an estimate")
         case let (volts?, nil):
             let voltsText = String(format: "%.2f", volts)
             return String(localized: "\(voltsText) volts", comment: "Apex spoken pump battery voltage")
         case let (nil, percent?):
-            return String(localized: "\(percent) percent", comment: "Apex spoken pump battery charge percent")
+            return String(localized: "estimated \(percent) percent", comment: "Apex spoken pump battery charge percent, qualified as an estimate")
         case (nil, nil):
             return noDataSpoken
         }
+    }
+
+    /// The battery gauge icon for a percent: unknown before any status, never a full or empty battery.
+    static func batteryIcon(percent: Int?) -> String {
+        guard let percent else { return "questionmark.circle" }
+        switch percent {
+        case 75...:
+            return "battery.100"
+        case 50..<75:
+            return "battery.75"
+        case 25..<50:
+            return "battery.50"
+        case 10..<25:
+            return "battery.25"
+        default:
+            return "battery.0"
+        }
+    }
+
+    /// Whether the battery gauge reads low: at or below 10 percent, and never for unknown.
+    static func batteryIsLow(percent: Int?) -> Bool {
+        guard let percent else { return false }
+        return percent <= 10
     }
 
     /// The pump-alarm text shared by the banner and the announcement: the count is shown
