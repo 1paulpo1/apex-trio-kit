@@ -36,4 +36,22 @@ final class ApexAlertsTests: XCTestCase {
         XCTAssertTrue(issued[1].foregroundContent?.body.contains("2.350 U/h") ?? false)
         XCTAssertTrue(issued[2].foregroundContent?.body.contains("could not settle") ?? false)
     }
+
+    func testPumpAlarmScreenDescriptor() {
+        XCTAssertEqual(ApexPumpAlarm(code: 3).screenTitle, "Button error")
+        XCTAssertEqual(ApexPumpAlarm(code: 5).screenTitle, "Pump battery depleted")
+        XCTAssertEqual(ApexPumpAlarm(code: 13).screenTitle, "Reservoir empty")
+        XCTAssertEqual(ApexPumpAlarm(code: 14).screenTitle, "Daily limit reached")
+        XCTAssertEqual(ApexPumpAlarm(code: 8).screenTitle, "Alarm code 8")
+
+        XCTAssertEqual(ApexPumpAlarm(code: 5).severity, .critical)
+        XCTAssertEqual(ApexPumpAlarm(code: 13).severity, .critical)
+        XCTAssertEqual(ApexPumpAlarm(code: 3).severity, .attention)
+        XCTAssertEqual(ApexPumpAlarm(code: 14).severity, .attention)
+        XCTAssertEqual(ApexPumpAlarm(code: 8).severity, .attention)
+
+        // Alert strings are untouched by the screen descriptor.
+        XCTAssertEqual(ApexPumpAlarm(code: 13).title, "Apex: reservoir empty")
+        XCTAssertEqual(ApexPumpAlarm(code: 13).body, "Change the reservoir now.")
+    }
 }
