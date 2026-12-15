@@ -568,7 +568,10 @@ struct ApexPumpScreen: View {
 
     var body: some View {
         Form {
-            Section { headerCard }
+            Section {
+                headerCard
+                    .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+            }
             manageSection
             notificationsSection
             displaySection
@@ -668,35 +671,81 @@ struct ApexPumpScreen: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFit()
-                        .frame(height: 120)
+                        .frame(height: 100)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
                         .accessibilityHidden(true)
                     Spacer()
                 }
-                .padding(.vertical, 8)
             }
 
             if dynamicTypeSize >= .accessibility1 {
                 // At accessibility sizes the two-column grid would squeeze the values; one
                 // column keeps every block fully visible, in the grid's reading order.
-                VStack(alignment: .leading, spacing: 16) {
-                    statusBlock("Delivery", model.deliveryText, spoken: model.deliverySpokenText, sensitive: true)
-                    statusBlock("Reservoir", model.reservoirText, spoken: model.reservoirSpokenText, sensitive: true)
-                    statusBlock("Battery", model.batteryText, spoken: model.batterySpokenText)
-                    statusBlock("Connection", model.connectionText, spoken: model.connectionText)
+                VStack(spacing: 10) {
+                    primaryMetricTile(
+                        title: "Delivery",
+                        value: model.deliveryText,
+                        spoken: model.deliverySpokenText,
+                        icon: deliveryIcon,
+                        tint: deliveryTint,
+                        sensitive: true
+                    )
+                    primaryMetricTile(
+                        title: "Reservoir",
+                        value: model.reservoirText,
+                        spoken: model.reservoirSpokenText,
+                        icon: "drop.triangle.fill",
+                        tint: .blue,
+                        sensitive: true
+                    )
                 }
             } else {
-                Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 16) {
-                    GridRow(alignment: .top) {
-                        statusBlock("Delivery", model.deliveryText, spoken: model.deliverySpokenText, sensitive: true)
-                        statusBlock("Reservoir", model.reservoirText, spoken: model.reservoirSpokenText, sensitive: true)
-                    }
-                    GridRow(alignment: .top) {
-                        statusBlock("Battery", model.batteryText, spoken: model.batterySpokenText)
-                        statusBlock("Connection", model.connectionText, spoken: model.connectionText)
-                    }
+                HStack(alignment: .top, spacing: 10) {
+                    Spacer()
+                    primaryMetricTile(
+                        title: "Delivery",
+                        value: model.deliveryText,
+                        spoken: model.deliverySpokenText,
+                        icon: deliveryIcon,
+                        tint: deliveryTint,
+                        sensitive: true
+                    )
+                    Spacer()
+                    Divider()
+                    Spacer()
+                    primaryMetricTile(
+                        title: "Reservoir",
+                        value: model.reservoirText,
+                        spoken: model.reservoirSpokenText,
+                        icon: "cylinder.fill",
+                        tint: .blue,
+                        sensitive: true
+                    )
+                    Spacer()
                 }
             }
 
+            // Secondary telemetry: Battery & Connection
+            VStack(spacing: 0) {
+                telemetryRow(
+                    title: "Battery",
+                    value: model.batteryText,
+                    spoken: model.batterySpokenText,
+                    icon: batteryIcon,
+                    tint: batteryTint
+                )
+                Divider()
+                    .padding(.leading, 40)
+                telemetryRow(
+                    title: "Connection",
+                    value: model.connectionText,
+                    spoken: model.connectionText,
+                    icon: connectionIcon,
+                    tint: connectionTint
+                )
+            }
+    
             if model.hasAlarm {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -705,10 +754,10 @@ struct ApexPumpScreen: View {
                         .fontWeight(.semibold)
                 }
                 .foregroundStyle(.red)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
                 .padding(8)
                 .background(Color.red.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .clipShape(.capsule)
             }
 
             if !model.settingsDisabledReasons.isEmpty {
@@ -729,9 +778,153 @@ struct ApexPumpScreen: View {
                 .transition(.opacity)
             }
         }
-        .padding(16)
+        .padding(8)
     }
 
+    private func primaryMetricTile(
+        title: String,
+        value: String,
+        spoken: String,
+        icon: String,
+        tint: Color,
+        sensitive: Bool = false
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(value)
+                .font(.title3.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(dynamicTypeSize >= .accessibility1 ? nil : 1)
+                .minimumScaleFactor(0.7)
+                .fixedSize(horizontal: false, vertical: true)
+                .privacySensitive(sensitive)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(12)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(spoken))
+    }
+
+    // TODO: refactor alarm badge (LoopKit guidelines)
+    @ViewBuilder
+    private func telemetryRow(
+        title: String,
+        value: String,
+        spoken: String,
+        icon: String,
+        tint: Color
+    ) -> some View {
+        if dynamicTypeSize >= .accessibility1 {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: icon)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(tint)
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Text(value)
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(Text(spoken))
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: icon)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(tint)
+                    .frame(width: 18, alignment: .center)
+                    .accessibilityHidden(true)
+
+                Text(title)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                Spacer(minLength: 8)
+
+                Text(value)
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(Text(spoken))
+        }
+    }
+
+    private var deliveryIcon: String {
+        if model.isSuspended { return "pause.circle" }
+        if model.deliveryText.contains("temp") { return "clock.arrow.circlepath" }
+        return "arrow.right.square"
+    }
+
+    private var deliveryTint: Color {
+        if !model.initialized { return .secondary }
+        if model.isSuspended { return .orange }
+        if model.deliveryText.contains("temp") { return .blue }
+        return .accentColor
+    }
+
+    // TODO:
+    // currently pump accepts only alkaline batteries, other types
+    // cannot show percentage correctly, it requires deep invstgtn.
+    // Do not trust current percentage
+    private var batteryIcon: String {
+        guard let percent = model.batteryPercent else { return "battery.100" }
+        switch percent {
+        case 75...: return "battery.100"
+        case 50..<75: return "battery.75"
+        case 25..<50: return "battery.50"
+        case 10..<25: return "battery.25"
+        default: return "battery.0"
+        }
+    }
+    private var batteryTint: Color {
+        guard let percent = model.batteryPercent else { return .secondary }
+        return percent < 20 ? .red : .secondary
+    }
+
+    private var connectionIcon: String {
+        switch model.connectionCategory {
+        case .notConnected: return "antenna.radiowaves.left.and.right.slash"
+        case .connecting: return "ellipsis"
+        case .connected, .updated: return "antenna.radiowaves.left.and.right"
+        case .stale: return "exclamationmark.triangle"
+        }
+    }
+
+    private var connectionTint: Color {
+        switch model.connectionCategory {
+        case .notConnected, .stale: return .orange
+        case .connecting: return .secondary
+        case .connected, .updated: return .green
+        }
+    }
+    
     private func statusBlock(_ title: String, _ value: String, spoken: String, sensitive: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
@@ -1108,16 +1301,19 @@ struct ApexPumpDriverView: View {
                         Text("\(minutes) min").tag(minutes)
                     }
                 }
+            }
+            
+            Section(
+                header: Text("Deep logging"),
+                footer: Text("Exports then contain verbatim pump traffic, including the serial and any "
+                     + "password-change payload. Logs my grow by roughly 1–2 MB per day. "
+                     + "Turn off when the test is done.")
+            ) {
                 Toggle("Readable trace in exported log", isOn: Binding(get: { model.tracePublicInLog }, set: { model.setTracePublicInLog($0) }))
                 Toggle("Deep BLE logging (raw traffic)", isOn: Binding(
                     get: { model.deepLogging },
                     set: { model.setDeepLogging($0) }
                 ))
-                Text("Exports then contain verbatim pump traffic — including the serial and any "
-                    + "password-change payload — and logs grow by roughly 1–2 MB per day. "
-                    + "Turn off when the test is done.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
             Section {
                 NavigationLink("Driver log") { ApexLogView(model: model) }
@@ -1177,10 +1373,24 @@ struct ApexLogView: View {
 #if DEBUG
 private enum ApexPumpPreview {
 
-    static func model(suspended: Bool = false) -> ApexPumpScreenModel {
+
+    static func model(
+        suspended: Bool = false,
+        tbrActive: Bool = false,
+        tbrRate: Double = 0,
+        initialized: Bool = true,
+        reservoirUnits: Double = 161.9,
+        scheduledBasalRate: Double = 0.65,
+        batteryVolts: Double? = 1.38,
+        batteryBars: Int = 2,
+        activeAlarmCodes: [Int] = [],
+        locked: Bool = false,
+        heartbeatPeriod: Int = 5,
+        lastConnectionAgeSeconds: Int = 0
+    ) -> ApexPumpScreenModel {
         var state = ApexManagerState()
         state.serialNumber = "12345678"
-        state.heartbeatPeriod = 5
+        state.heartbeatPeriod = heartbeatPeriod
         let manager = ApexPumpManager(state: state)
 
         let settings = ApexSettings(
@@ -1203,29 +1413,39 @@ private enum ApexPumpPreview {
             maxBasalRaw: 100,
             maxBolusRaw: 240
         )
-        let status = ApexStatusV1(
-            activeProfileIndex: 0,
-            clockSeconds: 0,
-            reservoirUnits: 161.9,
-            deliveredTodayUnits: 0,
-            lastStop: nil,
-            tbrElapsedMinutes: 0,
-            scheduledBasalRate: 0.65,
-            suspended: suspended,
-            locked: false,
-            tbrActive: false,
-            tbrRate: 0,
-            tbrMode: 0,
-            activeAlarmCodes: [],
-            tbrDurationMinutes: 0,
-            batteryBars: 2
-        )
-        let now = Int(Date().timeIntervalSince1970 * 1000)
-        manager.driver.pumpState.applyStatus(status, raw: [], readAtMs: now, settings: settings)
-        manager.driver.pumpState.applyStatusV2(ApexStatusV2(activeInsulinUnits: 0, batteryVolts: 1.38))
+
+        if initialized {
+            let status = ApexStatusV1(
+                activeProfileIndex: 0,
+                clockSeconds: 0,
+                reservoirUnits: reservoirUnits,
+                deliveredTodayUnits: 0,
+                lastStop: nil,
+                tbrElapsedMinutes: 0,
+                scheduledBasalRate: scheduledBasalRate,
+                suspended: suspended,
+                locked: locked,
+                tbrActive: tbrActive,
+                tbrRate: tbrRate,
+                tbrMode: 0,
+                activeAlarmCodes: activeAlarmCodes,
+                tbrDurationMinutes: 0,
+                batteryBars: batteryBars
+            )
+            let now = Int(Date().timeIntervalSince1970 * 1000)
+            let readAtMs = now - lastConnectionAgeSeconds * 1000
+            manager.driver.pumpState.applyStatus(status, raw: [], readAtMs: readAtMs, settings: settings)
+            if let batteryVolts {
+                manager.driver.pumpState.applyStatusV2(
+                    ApexStatusV2(activeInsulinUnits: 0, batteryVolts: batteryVolts)
+                )
+            }
+        }
         return ApexPumpScreenModel(manager)
     }
 }
+
+// MARK: - Header: delivery
 
 #Preview("Apex pump") {
     NavigationStack {
@@ -1238,6 +1458,135 @@ private enum ApexPumpPreview {
         ApexPumpScreen(model: ApexPumpPreview.model(suspended: true), done: {}, remove: {})
     }
 }
+
+#Preview("Apex pump temp basal") {
+    NavigationStack {
+        ApexPumpScreen(
+            model: ApexPumpPreview.model(tbrActive: true, tbrRate: 1.25),
+            done: {}, remove: {}
+        )
+    }
+}
+
+#Preview("Apex pump zero temp basal") {
+    // Точный кейс со скриншота: "0.000 U/h temp" ломался на две строки.
+    NavigationStack {
+        ApexPumpScreen(
+            model: ApexPumpPreview.model(tbrActive: true, tbrRate: 0),
+            done: {}, remove: {}
+        )
+    }
+}
+
+#Preview("Apex pump uninitialized") {
+    // Delivery / Reservoir / Battery = "—", секции настроек ждут данных.
+    NavigationStack {
+        ApexPumpScreen(model: ApexPumpPreview.model(initialized: false), done: {}, remove: {})
+    }
+}
+
+// MARK: - Header: reservoir
+
+#Preview("Apex pump low reservoir") {
+    NavigationStack {
+        ApexPumpScreen(model: ApexPumpPreview.model(reservoirUnits: 12.5), done: {}, remove: {})
+    }
+}
+
+#Preview("Apex pump empty reservoir") {
+    NavigationStack {
+        ApexPumpScreen(model: ApexPumpPreview.model(reservoirUnits: 0.5), done: {}, remove: {})
+    }
+}
+
+// MARK: - Header: battery
+
+#Preview("Apex pump low battery") {
+    NavigationStack {
+        ApexPumpScreen(
+            model: ApexPumpPreview.model(batteryVolts: 1.20, batteryBars: 1),
+            done: {}, remove: {}
+        )
+    }
+}
+
+#Preview("Apex pump full battery") {
+    NavigationStack {
+        ApexPumpScreen(
+            model: ApexPumpPreview.model(batteryVolts: 1.45, batteryBars: 4),
+            done: {}, remove: {}
+        )
+    }
+}
+
+#Preview("Apex pump no battery data") {
+    // Нет statusV2 → volts = nil; проверяем ветку "—".
+    NavigationStack {
+        ApexPumpScreen(model: ApexPumpPreview.model(batteryVolts: nil), done: {}, remove: {})
+    }
+}
+
+// MARK: - Header: alarms & lock
+
+#Preview("Apex pump alarm") {
+    NavigationStack {
+        ApexPumpScreen(
+            model: ApexPumpPreview.model(activeAlarmCodes: [1]),
+            done: {}, remove: {}
+        )
+    }
+}
+
+#Preview("Apex pump multiple alarms") {
+    NavigationStack {
+        ApexPumpScreen(
+            model: ApexPumpPreview.model(activeAlarmCodes: [1, 2, 3]),
+            done: {}, remove: {}
+        )
+    }
+}
+
+#Preview("Apex pump locked") {
+    NavigationStack {
+        ApexPumpScreen(model: ApexPumpPreview.model(locked: true), done: {}, remove: {})
+    }
+}
+
+// MARK: - Header: stress combinations
+
+#Preview("Apex pump worst case") {
+    // Всё сразу: suspended + пустой резервуар + низкая батарея + две тревоги + lock.
+    // Проверяет, как header и список причин блокировки переживают максимальную высоту.
+    NavigationStack {
+        ApexPumpScreen(
+            model: ApexPumpPreview.model(
+                suspended: true,
+                reservoirUnits: 2.0,
+                batteryVolts: 1.20,
+                batteryBars: 1,
+                activeAlarmCodes: [1, 2],
+                locked: true
+            ),
+            done: {}, remove: {}
+        )
+    }
+}
+
+#Preview("Apex pump stale data") {
+    // Старый lastConnection при коротком heartbeat: в превью Connection всё ещё
+    // "Not connected" (нет BLE), но полезно для проверки age/stale после mock-link.
+    NavigationStack {
+        ApexPumpScreen(
+            model: ApexPumpPreview.model(
+                heartbeatPeriod: 1,
+                lastConnectionAgeSeconds: 180
+            ),
+            done: {}, remove: {}
+        )
+    }
+}
+
+// MARK: - Secondary screens
 
 #Preview("Apex pump details") {
     NavigationStack {
