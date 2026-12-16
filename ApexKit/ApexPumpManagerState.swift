@@ -87,6 +87,10 @@ struct ApexManagerState: Codable, Equatable {
     var limitsKnown = false
     var insulinType: Int?
     var onboarded = false
+
+    /// Paired but the mandatory setup step not done yet: the app shows the setup step and a
+    /// "Pump setup incomplete" highlight until Set pump clears it.
+    var setupPending = false
     var rows: [Row] = []
     var runningTbr: RunningTbr?
 
@@ -110,7 +114,7 @@ struct ApexManagerState: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, serialNumber, pumpAddress, btPassword, btPasswordAlternate
         case heartbeatPeriod, alarmDuration, traceEnabled, tracePublicInLog, deepLogging, pumpRegisteredAtMs
-        case maxBolusUnits, maxBasalRate, limitsKnown, insulinType, onboarded
+        case maxBolusUnits, maxBasalRate, limitsKnown, insulinType, onboarded, setupPending
         case rows, runningTbr, accountOpen, activePumpAlarmCodes
     }
 
@@ -141,6 +145,7 @@ struct ApexManagerState: Codable, Equatable {
         limitsKnown = try c.decodeIfPresent(Bool.self, forKey: .limitsKnown) ?? false
         insulinType = try c.decodeIfPresent(Int.self, forKey: .insulinType)
         onboarded = try c.decodeIfPresent(Bool.self, forKey: .onboarded) ?? false
+        setupPending = try c.decodeIfPresent(Bool.self, forKey: .setupPending) ?? false
         rows = try c.decodeIfPresent([Row].self, forKey: .rows) ?? []
         runningTbr = try c.decodeIfPresent(RunningTbr.self, forKey: .runningTbr)
         accountOpen = try c.decodeIfPresent(Bool.self, forKey: .accountOpen) ?? false
@@ -168,6 +173,7 @@ struct ApexManagerState: Codable, Equatable {
         try c.encode(limitsKnown, forKey: .limitsKnown)
         try c.encodeIfPresent(insulinType, forKey: .insulinType)
         try c.encode(onboarded, forKey: .onboarded)
+        try c.encode(setupPending, forKey: .setupPending)
         try c.encode(rows, forKey: .rows)
         try c.encodeIfPresent(runningTbr, forKey: .runningTbr)
         try c.encode(accountOpen, forKey: .accountOpen)

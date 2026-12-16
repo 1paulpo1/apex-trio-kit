@@ -270,6 +270,7 @@ public final class ApexPumpManager: DeviceManager {
         alarmQueue.sync {
             settings.update { state in
                 state.onboarded = false
+                state.setupPending = false
                 state.activePumpAlarmCodes = []
                 state.rows = []
                 state.runningTbr = nil
@@ -280,6 +281,7 @@ public final class ApexPumpManager: DeviceManager {
         settings.deletePasswords()
         settings.update { state in
             state.onboarded = false
+            state.setupPending = false
             state.activePumpAlarmCodes = []
             state.rows = []
             state.runningTbr = nil
