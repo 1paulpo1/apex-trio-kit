@@ -969,8 +969,8 @@ struct ApexPumpScreen: View {
         Section(
             header: Text("Manage"),
             footer: Text(String(
-                localized: "Suspending stops all insulin until you resume it. The app does not restart delivery on its own.",
-                comment: "Apex pump screen footer explaining indefinite suspend"
+                localized: "Suspending stops all insulin until you resume it. The app does not restart delivery on its own. Bolus speed selects how fast the pump delivers a bolus: Normal or Slow.",
+                comment: "Apex pump screen footer explaining indefinite suspend and the bolus speed choice"
             ))
         ) {
             if model.isSuspended {
@@ -1046,11 +1046,24 @@ struct ApexPumpScreen: View {
                 }
             }
             if model.settings == nil {
-                Text("Waiting for the pump's settings.").foregroundColor(.secondary)
+                Text(String(
+                    localized: "Waiting for the pump's settings.",
+                    comment: "Apex manage section note while the pump's settings have not been read"
+                ))
+                .foregroundColor(.secondary)
             } else {
-                Picker("Bolus speed", selection: bolusSpeedBinding) {
-                    Text("Normal").tag(false)
-                    Text("Slow").tag(true)
+                Picker(String(
+                    localized: "Bolus speed",
+                    comment: "Apex manage section picker label for the pump's bolus delivery speed"
+                ), selection: bolusSpeedBinding) {
+                    Text(String(
+                        localized: "Normal",
+                        comment: "Apex bolus speed picker choice for the normal delivery speed"
+                    )).tag(false)
+                    Text(String(
+                        localized: "Slow",
+                        comment: "Apex bolus speed picker choice for the slow delivery speed"
+                    )).tag(true)
                 }
                 .disabled(!model.canChangeSettings)
             }
