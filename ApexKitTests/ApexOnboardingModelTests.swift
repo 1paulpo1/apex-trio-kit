@@ -475,6 +475,119 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertNil(model.insulin)
     }
 
+    // MARK: Back
+
+    func testBackFromPairingReturnsToIntroAndStopsTheSearch() {
+        let model = makeModel()
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+        XCTAssertEqual(model.search, .searching)
+
+        model.back()
+
+        XCTAssertEqual(model.step, .intro)
+        XCTAssertEqual(model.search, .idle)
+        XCTAssertFalse(model.busy)
+        model.foundForTesting(address: "LATE")             // the abandoned scan cannot settle
+        XCTAssertEqual(model.search, .idle)
+        XCTAssertTrue(model.canSearch)
+    }
+
+    func testBackFromSetupReturnsToPairingAndKeepsTheInputs() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        manager.driver.pairHook = { complete in complete(true, false) }
+        defer { manager.driver.pairHook = nil }
+        let model = makeModel(manager: manager, insulinTypes: [.novolog])
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+        model.foundForTesting(address: "ADDR")
+        model.password = "654321"
+        model.connect()
+        waitForMainQueueDrain()
+        XCTAssertEqual(model.step, .setup)
+
+        model.back()
+
+        XCTAssertEqual(model.step, .pairing)
+        XCTAssertEqual(model.serial, "12345678")           // the pairing inputs are still filled
+        XCTAssertEqual(model.password, "654321")
+        XCTAssertEqual(model.search, .found("ADDR"))
+        // Back does not roll the pump back: it stays paired and flagged; Cancel is what forgets it.
+        XCTAssertTrue(manager.settings.state.onboarded)
+        XCTAssertTrue(manager.settings.state.setupPending)
+    }
+
+    func testBackFromSetupIsRefusedOnTheRecoveredPath() {
+        let model = makeModel(manager: setupPendingManager(), startAtSetup: true)
+
+        model.back()
+
+        XCTAssertEqual(model.step, .setup)                 // no pairing inputs to go back to
+    }
+
+    // MARK: Serial edits
+
+    func testChangingTheSerialWhileSearchingInvalidatesTheScan() {
+        let model = makeModel()
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+        XCTAssertEqual(model.search, .searching)
+
+        model.serial = "87654321"
+
+        XCTAssertEqual(model.search, .idle)
+        XCTAssertFalse(model.busy)
+        model.foundForTesting(address: "OLD")              // the scan for the old serial cannot settle
+        XCTAssertEqual(model.search, .idle)
+        XCTAssertTrue(model.canSearch)
+    }
+
+    func testSettingTheSerialToItsOwnValueKeepsTheFoundPump() {
+        let model = makeModel()
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+        model.foundForTesting(address: "ADDR")
+        XCTAssertEqual(model.search, .found("ADDR"))
+
+        model.serial = "12345678"                          // a same-value commit is not an edit
+
+        XCTAssertEqual(model.search, .found("ADDR"))
+    }
+
+    // MARK: Highlight
+
+    func testPendingSetupHighlightYieldsToARealAlarm() {
+        let manager = setupPendingManager()
+        let status = ApexStatusV1(
+            activeProfileIndex: 0, clockSeconds: 0, reservoirUnits: 100, deliveredTodayUnits: 0,
+            lastStop: nil, tbrElapsedMinutes: 0, scheduledBasalRate: 0.65, suspended: false,
+            locked: false, tbrActive: false, tbrRate: 0, tbrMode: 0, activeAlarmCodes: [42],
+            tbrDurationMinutes: 0, batteryBars: 2
+        )
+        manager.driver.pumpState.applyStatus(status, raw: [], readAtMs: 1_000)
+
+        let highlight = manager.pumpStatusHighlight
+
+        XCTAssertEqual(highlight?.localizedMessage, "Pump alarm")
+        XCTAssertEqual(highlight?.state, .critical)
+    }
+
+    func testPendingSetupHighlightShowsWhenNoAlarmAndAccountClosed() {
+        let manager = setupPendingManager()
+        XCTAssertFalse(manager.settings.state.accountOpen)
+        XCTAssertTrue(manager.driver.pumpState.activeAlarmCodes.isEmpty)
+
+        let highlight = manager.pumpStatusHighlight
+
+        XCTAssertEqual(highlight?.localizedMessage, "Pump setup incomplete")
+        XCTAssertEqual(highlight?.imageName, "exclamationmark.triangle.fill")
+        XCTAssertEqual(highlight?.state, .critical)
+    }
+
     // MARK: Ported from ApexPairingModelTests
 
     func testConnectRequiresAnExplicitNoPasswordAcknowledgement() {

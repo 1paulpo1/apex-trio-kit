@@ -32,10 +32,23 @@ final class ApexOnboardingModel: ObservableObject {
 
     @Published private(set) var step: Step
     @Published var serial = "" {
-        // The found address belongs to the serial that was searched for: editing the serial makes
-        // it stale, so the flow goes back to searching instead of connecting to the old pump.
+        // The found address, and the scan looking for the serial that was searched for, belong to
+        // that serial: editing it makes both stale, so the flow returns to idle instead of
+        // connecting to, or settling on, the pump the old serial named. A same-value commit is not
+        // an edit.
         didSet {
-            if case .found = search { search = .idle }
+            guard serial != oldValue else { return }
+            switch search {
+            case .found:
+                search = .idle
+            case .searching:
+                searchAttempt += 1
+                scanner.stop()
+                search = .idle
+                busy = false
+            case .idle:
+                break
+            }
         }
     }
     @Published var password = "" {
@@ -137,6 +150,28 @@ final class ApexOnboardingModel: ObservableObject {
     func continueToPairing() {
         guard step == .intro else { return }
         step = .pairing
+    }
+
+    /// Go back one step: pairing returns to the introduction and abandons the attempt in flight;
+    /// setup returns to the pairing screen with its inputs kept. The recovered start has no pairing
+    /// inputs to return to, so there Back is refused. Going back never rolls the pump back: Cancel
+    /// is what forgets it.
+    func back() {
+        switch step {
+        case .intro:
+            break
+        case .pairing:
+            searchAttempt += 1
+            scanner.stop()
+            pumpManager.cancelPairing()
+            search = .idle
+            busy = false
+            step = .intro
+        case .setup:
+            guard !recovered else { return }
+            setupError = nil
+            step = .pairing
+        }
     }
 
     /// Look for the pump that advertises the serial on screen, for `searchSeconds`: on found, the
