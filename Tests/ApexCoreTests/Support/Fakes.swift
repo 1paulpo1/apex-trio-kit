@@ -130,6 +130,7 @@ final class TestTime: ApexTime {
     var now: Int
     var uptime = 1_000_000
     private(set) var sleeps: [Int] = []
+    private var scheduled: [(at: Int, action: () -> Void)] = []
 
     init(now: Int = 1_793_714_400_000) {
         self.now = now
@@ -138,10 +139,22 @@ final class TestTime: ApexTime {
     func nowMs() -> Int { now }
     func uptimeMs() -> Int { uptime }
 
+    /// Run `action` from `sleep` once the clock has reached `atUptimeMs`: in time order, after the
+    /// sleep that gets there. Actions may schedule more.
+    func schedule(atUptimeMs: Int, _ action: @escaping () -> Void) {
+        scheduled.append((atUptimeMs, action))
+    }
+
     func sleep(ms: Int) {
         sleeps.append(ms)
         now += ms
         uptime += ms
+        while let next = scheduled.indices
+            .filter({ scheduled[$0].at <= uptime })
+            .min(by: { (scheduled[$0].at, $0) < (scheduled[$1].at, $1) }) {
+            let action = scheduled.remove(at: next).action
+            action()
+        }
     }
 }
 

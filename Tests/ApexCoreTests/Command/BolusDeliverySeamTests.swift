@@ -157,4 +157,70 @@ final class BolusDeliverySeamTests: XCTestCase {
         XCTAssertNotEqual(outcome, .cancelledBeforeSend)
         XCTAssertEqual(port.commands.first?.opcode, ApexProtocol.ControlOpcode.bolus)
     }
+
+    func testSlowPacedProgressExtendsTheWatchPastThePredictedEnd() {
+        let time = TestTime()
+        let port = ScriptedCommandPort()
+        port.answer = .accepted
+        let delivery = ApexBolusDelivery(
+            CollectingLog(), time, port,
+            timing: ApexBolusTiming(firstProgressWaitMs: 100, pollMs: 10)
+        )
+        func progress(_ steps: UInt16) -> ApexResponseFrame {
+            ApexResponseFrame(pumpFrame(
+                object: ApexProtocol.ObjectType.bolusProgress,
+                payload: [UInt8(steps & 0xFF), UInt8(steps >> 8)]
+            ))
+        }
+        // 0.1 U timed at normal duration (3_800 ms, predicted end +8_800); portions land slow:
+        // +5_200 -> 0.025, +10_200 -> 0.05, +15_200 -> 0.075, +20_200 -> 0.1, then completion.
+        time.schedule(atUptimeMs: 1_000_000 + 5_200) { delivery.onProgress(progress(1)) }
+        time.schedule(atUptimeMs: 1_000_000 + 10_200) { delivery.onProgress(progress(2)) }
+        time.schedule(atUptimeMs: 1_000_000 + 15_200) { delivery.onProgress(progress(3)) }
+        time.schedule(atUptimeMs: 1_000_000 + 20_200) { delivery.onProgress(progress(4)) }
+        let done = ApexResponseFrame(pumpFrame(
+            object: ApexProtocol.ObjectType.bolusCompleted, payload: [4, 0]
+        ))
+        time.schedule(atUptimeMs: 1_000_000 + 20_700) { delivery.onCompleted(done) }
+
+        let outcome = delivery.bolus(
+            units: 0.1, durationMs: BolusTiming.durationMs(units: 0.1, slowSpeed: false),
+            onAccepted: { _ in }, onProgress: { _ in }, onHeartbeat: { _ in }
+        )
+
+        guard case let .delivered(delivered) = outcome else { return XCTFail("expected a delivered bolus") }
+        XCTAssertTrue(delivered.completed)
+        XCTAssertEqual(delivered.reportedUnits, 0.1, accuracy: 1e-9)
+        XCTAssertGreaterThan(time.uptimeMs(), 1_000_000 + 8_800) // followed past the predicted end
+    }
+
+    func testProgressThatStopsAdvancingStillEndsTheWatch() {
+        let time = TestTime()
+        let port = ScriptedCommandPort()
+        port.answer = .accepted
+        let delivery = ApexBolusDelivery(
+            CollectingLog(), time, port,
+            timing: ApexBolusTiming(firstProgressWaitMs: 100, pollMs: 10)
+        )
+        func progress(_ steps: UInt16) -> ApexResponseFrame {
+            ApexResponseFrame(pumpFrame(
+                object: ApexProtocol.ObjectType.bolusProgress,
+                payload: [UInt8(steps & 0xFF), UInt8(steps >> 8)]
+            ))
+        }
+        // Only the first portion ever arrives (+5_200 -> 0.025): the watch must end at the extended
+        // deadline (last advance + 5_000 + 5_000), incomplete, no hang.
+        time.schedule(atUptimeMs: 1_000_000 + 5_200) { delivery.onProgress(progress(1)) }
+
+        let outcome = delivery.bolus(
+            units: 0.1, durationMs: BolusTiming.durationMs(units: 0.1, slowSpeed: false),
+            onAccepted: { _ in }, onProgress: { _ in }, onHeartbeat: { _ in }
+        )
+
+        guard case let .delivered(delivered) = outcome else { return XCTFail("expected a delivered bolus") }
+        XCTAssertFalse(delivered.completed)
+        XCTAssertEqual(delivered.reportedUnits, 0.025, accuracy: 1e-9)
+        XCTAssertGreaterThanOrEqual(time.uptimeMs(), 1_000_000 + 15_200)
+        XCTAssertLessThanOrEqual(time.uptimeMs(), 1_000_000 + 15_200 + 1_000)
+    }
 }
