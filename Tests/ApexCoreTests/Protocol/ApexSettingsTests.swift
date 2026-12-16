@@ -28,6 +28,13 @@ final class ApexSettingsTests: XCTestCase {
         XCTAssertEqual(ApexSettings.lowInsulinUnitsRange, 5...50)
     }
 
+    func testScreenTimeoutOptionsAreThePumpMenuValues() {
+        XCTAssertEqual(
+            ApexSettings.screenTimeoutOptions.map { "\($0.seconds)=\($0.raw)" },
+            ["15=150", "30=300", "60=600", "180=1800"]
+        )
+    }
+
     func testChangingLowInsulinUnitsLeavesTheTimeAlone() throws {
         let current = try decoded()
         let wanted = try XCTUnwrap(current.changing { $0.lowInsulinUnits = 12 })

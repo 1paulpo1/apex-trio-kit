@@ -1063,6 +1063,15 @@ struct ApexPumpScreen: View {
                     ))
                 }
             }
+            if model.settings == nil {
+                Text("Waiting for the pump's settings.").foregroundColor(.secondary)
+            } else {
+                Picker("Bolus speed", selection: bolusSpeedBinding) {
+                    Text("Normal").tag(false)
+                    Text("Slow").tag(true)
+                }
+                .disabled(!model.canChangeSettings)
+            }
         }
         .alert(
             Text(String(
@@ -1166,8 +1175,9 @@ struct ApexPumpScreen: View {
                         Text("100%").tag(5)
                     }
                     Picker("Screen off", selection: screenOffBinding) {
-                        Text("15 s").tag(150)
-                        Text("60 s").tag(600)
+                        ForEach(ApexSettings.screenTimeoutOptions, id: \.raw) { option in
+                            Text("\(option.seconds) s").tag(option.raw)
+                        }
                     }
                     Picker("Auto power off", selection: autoPowerOffBinding) {
                         Text("Off").tag(AutoPowerOffChoice.off)
@@ -1250,6 +1260,13 @@ struct ApexPumpScreen: View {
         Binding(
             get: { model.settings?.keypadLock ?? false },
             set: { value in model.changeSettings { $0.keypadLock = value } }
+        )
+    }
+
+    private var bolusSpeedBinding: Binding<Bool> {
+        Binding(
+            get: { model.settings?.lowBolusSpeed ?? false },
+            set: { value in model.changeSettings { $0.lowBolusSpeed = value } }
         )
     }
 

@@ -153,6 +153,39 @@ final class ApexPumpScreenModelTests: XCTestCase {
     }
 
     @MainActor
+    func testBolusSpeedAndScreenTimeoutChangesReachTheWriterWithOnlyTheirFieldChanged() {
+        let harness = screenModelHarness()
+        var completions: [(ApexFailure?) -> Void] = []
+        var applied: [ApexSettings] = []
+        harness.model.settingsWriter = { change, completion in
+            var copy = harness.baseSettings
+            change(&copy)
+            applied.append(copy)
+            completions.append(completion)
+        }
+
+        harness.model.changeSettings { $0.lowBolusSpeed = true }
+        XCTAssertEqual(completions.count, 1)
+        var expected = harness.baseSettings
+        expected.lowBolusSpeed = true
+        XCTAssertEqual(applied.last, expected)
+
+        completions[0](nil)
+        flushMainQueue()
+
+        harness.model.changeSettings { $0.screenTimeoutRaw = 1800 }
+        XCTAssertEqual(completions.count, 2)
+        expected = harness.baseSettings
+        expected.screenTimeoutRaw = 1800
+        XCTAssertEqual(applied.last, expected)
+
+        completions[1](nil)
+        flushMainQueue()
+        XCTAssertFalse(harness.model.settingsBusy)
+        XCTAssertNil(harness.model.settingsError)
+    }
+
+    @MainActor
     func testAChangeDuringABusyWriteThatFailsIsDroppedWithTheErrorShown() {
         let harness = screenModelHarness()
         var completions: [(ApexFailure?) -> Void] = []
