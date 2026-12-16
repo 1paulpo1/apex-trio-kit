@@ -107,6 +107,7 @@ Pass conditions:
 - Lock: the pump was locked on the pump, then a 0.1 U bolus was ordered at 18:34:18. The driver sent the command from the previous picture, the pump rejected `0x12`, and the bolus was reported not started. The pump screen showed no alarm block for the lock; the lock state only becomes visible after the next picture.
 - Bolus speed: speed was changed to slow on the pump after the 18:36:07 picture. A 0.1 U order at 18:36:42 was timed at normal speed, live progress ended after 8.8 s at a reported 0.025 U, and slow progress frames continued to 18:37:03. Reconciliation at 18:38:09 accounted the full ordered 0.1 U from the pump journal/statistics. A following 0.1 U order at normal speed completed in 4.5 s with 4 progress frames.
 - Result: incomplete. Capture gates pass for the frames observed. The external-change scenario fails until the speed/blocker latch is refreshed at bolus start and the completion deadline tolerates late progress frames.
+- Update: the fresh latch and deadline extension landed in `cec49a2`/`a8c9eb6` with seam and command tests (586 SwiftPM, 91 ApexKitTests green). The external-change scenario still needs its device re-run to close.
 
 ## Run record template
 
