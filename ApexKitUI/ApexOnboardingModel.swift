@@ -1,0 +1,291 @@
+import ApexBluetooth
+import ApexCore
+import Foundation
+import LoopKit
+import UIKit
+
+/// The three steps of onboarding a pump: an introduction, pairing (find the pump before asking for
+/// the password, then connect), and the mandatory setup step. The pump is paired and flagged
+/// pending setup in the same transaction; Set pump is what completes onboarding, and cancel on the
+/// setup step forgets the pump again. One step machine, so the transitions are unit-testable.
+final class ApexOnboardingModel: ObservableObject {
+
+    enum Step: Equatable {
+        case intro, pairing, setup
+    }
+
+    /// Where the search for the pump is: nothing yet, scanning, or the pump found, carrying the
+    /// advertisement address to connect to.
+    enum Search: Equatable {
+        case idle, searching, found(String)
+    }
+
+    /// What the coordinator does as the flow reaches its ends. `didCreate` fires when the pump is
+    /// paired (the manager exists and Trio's UI may need it while the onboarding sheet is open);
+    /// `didFinish` when Set pump completes; `didCancel` on every cancel path, so the coordinator
+    /// can roll back and close.
+    struct Events {
+        var didCreate: (ApexPumpManager) -> Void
+        var didFinish: (ApexPumpManager) -> Void
+        var didCancel: (ApexPumpManager) -> Void
+    }
+
+    @Published private(set) var step: Step
+    @Published var serial = ""
+    @Published var password = "" {
+        // An acknowledgement made for the no-password reading does not carry to a later one:
+        // coming back to 000000 after a real password asks for it again.
+        didSet {
+            if password != ApexBtPassword.none { acknowledgeNoPassword = false }
+        }
+    }
+    @Published var acknowledgeNoPassword = false
+    @Published var insulin: InsulinType?
+    @Published var heartbeat: Int
+    @Published private(set) var search: Search
+    @Published private(set) var busy = false
+    @Published var message = "" {
+        // A new message is announced once; re-setting the same one, or clearing it, posts nothing.
+        didSet {
+            if message != oldValue, !message.isEmpty { announce(message) }
+        }
+    }
+    @Published private(set) var setupError: String?
+
+    let insulinTypes: [InsulinType]
+    /// Started at the setup step (the pump was paired and the mandatory setup is still pending):
+    /// the flow offers no Back, because there are no pairing inputs to go back to.
+    let recovered: Bool
+
+    /// Seam for tests: post a VoiceOver announcement when `message` changes, see `message`.
+    var announce: (String) -> Void = { text in
+        UIAccessibility.post(notification: .announcement, argument: text)
+    }
+
+    /// Seam for tests: `setupForApp` without Bluetooth. Nil runs the driver's.
+    var setupForApp: ((@escaping (ApexPumpSetup.Outcome) -> Void) -> Void)?
+
+    /// Seam for tests: schedule the search timeout, so no test waits the 30 s scan.
+    var scheduleSearchTimeout: (TimeInterval, @escaping () -> Void) -> Void = { seconds, work in
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    private let pumpManager: ApexPumpManager
+    private let events: Events
+    private let scanner = ApexScanner()
+    /// Generation of the search attempt: a found or timed-out search, or a stop, invalidates the
+    /// attempt still waiting, like the pairing generation.
+    private var searchAttempt = 0
+    /// Generation of the Set pump write: cancel increments it, and a stale outcome is ignored, so
+    /// a late success can neither clear `setupPending` nor call the delegates after cancel.
+    private var setupWrite = 0
+    /// The `APEX<serial>` name of the pump being searched for, for the timeout message.
+    private var searchedName = ""
+
+    init(pumpManager: ApexPumpManager, insulinTypes: [InsulinType], startAtSetup: Bool, events: Events) {
+        self.pumpManager = pumpManager
+        self.insulinTypes = insulinTypes
+        self.events = events
+        self.insulin = insulinTypes.first
+        self.heartbeat = ApexConst.heartbeatPeriodDefault
+        self.recovered = startAtSetup
+        self.step = startAtSetup ? .setup : .intro
+        self.search = .idle
+    }
+
+    var serialComplete: Bool { ApexFrame.isValidSerial(serial) }
+    var passwordComplete: Bool { ApexBtPassword.isValid(password) }
+
+    var canSearch: Bool {
+        search == .idle && serialComplete && !busy
+    }
+
+    var canConnect: Bool {
+        if case .found = search {} else { return false }
+        return passwordComplete && (password != ApexBtPassword.none || acknowledgeNoPassword) && !busy
+    }
+
+    var canSetPump: Bool {
+        (insulinTypes.isEmpty || insulin != nil) && !busy
+    }
+
+    /// Why Search or Connect is still disabled, in the same order and wording as today: the serial
+    /// first, then, once the pump was found, the password and its no-password acknowledgement; nil
+    /// when the next action can run, and while busy, when the progress label speaks instead.
+    var findHint: String? {
+        if busy { return nil }
+        if !serialComplete {
+            return String(localized: "Enter the serial number.", comment: "Apex pairing hint when the serial number is missing")
+        }
+        if case .found = search {
+            if !passwordComplete {
+                return String(localized: "Enter the Bluetooth password.", comment: "Apex pairing hint when the Bluetooth password is missing")
+            }
+            if password == ApexBtPassword.none, !acknowledgeNoPassword {
+                return String(localized: "Confirm this pump has no Bluetooth password.", comment: "Apex pairing hint when the no-password acknowledgement is needed")
+            }
+        }
+        return nil
+    }
+
+    func continueToPairing() {
+        guard step == .intro else { return }
+        step = .pairing
+    }
+
+    /// Look for the pump that advertises the serial on screen, for `searchSeconds`: on found, the
+    /// scanner stops and the flow moves to the password step, keeping the found address; on
+    /// timeout, a not-found message is published and the flow stays at pairing.
+    func searchForPump() {
+        guard canSearch else { return }
+        let wanted = serial.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = ApexFrame.identityPrefix + wanted
+        searchedName = name
+        busy = true
+        search = .searching
+        message = String(
+            localized: "Looking for \(name). Keep the pump near the phone and wake its screen.",
+            comment: "Apex pairing message while looking for the pump"
+        )
+        searchAttempt += 1
+        let this = searchAttempt
+        scanner.start { [weak self] found in
+            guard let self, busy, searchAttempt == this, found.name == name else { return }
+            self.searchFound(address: found.address)
+        }
+        scheduleSearchTimeout(Self.searchSeconds) { [weak self] in
+            guard let self, busy, searchAttempt == this else { return }
+            self.searchTimedOut()
+        }
+    }
+
+    /// The search found the pump: the scanner stops and the flow moves to the password step.
+    private func searchFound(address: String) {
+        guard busy, search == .searching else { return }
+        searchAttempt += 1          // the pending timeout stops mattering
+        scanner.stop()
+        search = .found(address)
+        busy = false
+    }
+
+    /// The search ran out of time: the not-found message is published and the flow stays at
+    /// pairing, ready to search again.
+    private func searchTimedOut() {
+        guard busy, search == .searching else { return }
+        searchAttempt += 1
+        scanner.stop()
+        search = .idle
+        busy = false
+        message = String(
+            localized: "\(searchedName) was not found nearby.",
+            comment: "Apex pairing message when the pump was not found"
+        )
+    }
+
+    #if DEBUG
+    /// Test entry points for the search's found and timeout transitions: the scanner is not
+    /// injectable, so the state machine is driven through these, which land on the same paths
+    /// the scanner callback and the scheduled timeout take.
+    func foundForTesting(address: String) { searchFound(address: address) }
+    func searchTimedOutForTesting() { searchTimedOut() }
+    #endif
+
+    /// Connect to the found pump, which accepts anyone who names its serial: the password is what
+    /// proves the pump is the one the user means. A successful pair is a transaction that already
+    /// set `setupPending` (Task 1); the flow moves to the setup step. A failure keeps the flow at
+    /// the password step with the pairing message: a pump that vanished after the find is never
+    /// silently proceeded past.
+    func connect() {
+        guard canConnect, case let .found(address) = search else { return }
+        let wanted = serial.trimmingCharacters(in: .whitespacesAndNewlines)
+        busy = true
+        message = String(localized: "Found. Connecting.", comment: "Apex pairing message when the pump is found and connecting")
+        pumpManager.pair(address: address, serial: wanted, password: password, insulin: insulin) { [weak self] failure in
+            guard let self else { return }
+            busy = false
+            if let failure {
+                message = failure
+            } else {
+                message = String(localized: "Connected.", comment: "Apex pairing message when the pump is connected")
+                events.didCreate(pumpManager)
+                step = .setup
+            }
+        }
+    }
+
+    /// Write the pump's baseline for the app, and with it complete onboarding: `setupForApp` in its
+    /// turn, then, on success, one settings write of the insulin type, the heartbeat period, and
+    /// clearing `setupPending`; on failure, the alert text with nothing persisted. All on the main
+    /// queue, and outcomes are ignored once the write generation moved on (a cancel, a retry).
+    func setPump() {
+        guard canSetPump else { return }
+        busy = true
+        message = String(
+            localized: "Setting the pump up for the app.",
+            comment: "Apex setup progress message while setting the pump up for the app"
+        )
+        setupWrite += 1
+        let this = setupWrite
+        let manager = pumpManager
+        let write: (@escaping (ApexPumpSetup.Outcome) -> Void) -> Void =
+            setupForApp ?? { completion in manager.driver.setupForApp(completion: completion) }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            write { [weak self] outcome in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, setupWrite == this else { return }
+                    busy = false
+                    if let failure = outcome.failure {
+                        setupError = failure
+                        message = failure
+                    } else {
+                        pumpManager.settings.update { state in
+                            state.insulinType = self.insulin?.rawValue
+                            state.heartbeatPeriod = self.heartbeat
+                            state.setupPending = false
+                        }
+                        message = String(
+                            localized: "The pump is set up for the app.",
+                            comment: "Apex setup message when the pump is set up for the app"
+                        )
+                        events.didFinish(pumpManager)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Try Set pump again after a failure: the alert goes and the write runs anew.
+    func retry() {
+        setupError = nil
+        setPump()
+    }
+
+    /// Cancel onboarding, rolling back everything the flow did. From the introduction nothing was
+    /// done yet; from pairing the in-flight attempt is cancelled; from setup the pump is forgotten
+    /// (which clears `setupPending` with it) and the write generation moves on, so a late Set pump
+    /// outcome can neither clear the flag nor call the delegates.
+    func cancel() {
+        switch step {
+        case .intro:
+            events.didCancel(pumpManager)
+        case .pairing:
+            pumpManager.cancelPairing()
+            events.didCancel(pumpManager)
+        case .setup:
+            setupWrite += 1
+            pumpManager.forgetPump()
+            events.didCancel(pumpManager)
+        }
+    }
+
+    /// View teardown: the search stops and any pairing in flight is cancelled.
+    func stop() {
+        searchAttempt += 1
+        scanner.stop()
+        pumpManager.cancelPairing()
+    }
+
+    /// How long the pump is looked for: time enough to bring it close and wake its screen.
+    private static let searchSeconds = 30.0
+}

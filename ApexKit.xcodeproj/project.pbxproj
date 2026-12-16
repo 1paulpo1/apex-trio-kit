@@ -25,6 +25,7 @@
 		6A027FBA41F250603A7605BF /* SmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 688BA40ADDA837601F4EE4CF /* SmokeTests.swift */; };
 		FD88E4F561B84082BADF1B28 /* ApexBolusCancelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A657D95A8BA4945963C8553 /* ApexBolusCancelTests.swift */; };
 		E6A6E0010000000000000001 /* ApexPairingModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A6F0010000000000000001 /* ApexPairingModelTests.swift */; };
+		E6A6E0020000000000000002 /* ApexOnboardingModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A6F0020000000000000002 /* ApexOnboardingModelTests.swift */; };
 		F5A5E0010000000000000001 /* ApexPumpScreenModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A5F0010000000000000001 /* ApexPumpScreenModelTests.swift */; };
 		E8A8E0010000000000000001 /* ApexAlertsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8A8F0010000000000000001 /* ApexAlertsTests.swift */; };
 		B5A1E7500000000000000001 /* ApexAlertSequencerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5A1E7500000000000000002 /* ApexAlertSequencerTests.swift */; };
@@ -50,6 +51,7 @@
 		DA649E7730C5C31C00CE4F43 /* ApexPumpManagerState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649E6D30C5C31C00CE4F43 /* ApexPumpManagerState.swift */; };
 		C7D2E8A91B4F6038A5D9E013 /* ApexPasswordStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D2E8A91B4F6038A5D9E012 /* ApexPasswordStore.swift */; };
 		DA649E7830C5C31C00CE4F43 /* ApexPairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649E6930C5C31C00CE4F43 /* ApexPairingView.swift */; };
+		E6A6E0030000000000000003 /* ApexOnboardingModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A6F0030000000000000003 /* ApexOnboardingModel.swift */; };
 		E02A435949A049F837782E63 /* ApexUncertaintyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45C25C83560F4FB3C2EF059F /* ApexUncertaintyView.swift */; };
 		DA649E7930C5C31C00CE4F43 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = DA649E6F30C5C31C00CE4F43 /* Assets.xcassets */; };
 		DA649ECF30C5C32C00CE4F43 /* ReadAgain.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA649EBA30C5C32C00CE4F43 /* ReadAgain.swift */; };
@@ -260,6 +262,7 @@
 		688BA40ADDA837601F4EE4CF /* SmokeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SmokeTests.swift; sourceTree = "<group>"; };
 		8A657D95A8BA4945963C8553 /* ApexBolusCancelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexBolusCancelTests.swift; sourceTree = "<group>"; };
 		E6A6F0010000000000000001 /* ApexPairingModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexPairingModelTests.swift; sourceTree = "<group>"; };
+		E6A6F0020000000000000002 /* ApexOnboardingModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexOnboardingModelTests.swift; sourceTree = "<group>"; };
 		F5A5F0010000000000000001 /* ApexPumpScreenModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexPumpScreenModelTests.swift; sourceTree = "<group>"; };
 		E8A8F0010000000000000001 /* ApexAlertsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexAlertsTests.swift; sourceTree = "<group>"; };
 		B5A1E7500000000000000002 /* ApexAlertSequencerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexAlertSequencerTests.swift; sourceTree = "<group>"; };
@@ -280,6 +283,7 @@
 		DA649E6730C5C31C00CE4F43 /* ApexAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApexAlerts.swift; sourceTree = "<group>"; };
 		DA649E6830C5C31C00CE4F43 /* ApexHostRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApexHostRows.swift; sourceTree = "<group>"; };
 		DA649E6930C5C31C00CE4F43 /* ApexPairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApexPairingView.swift; sourceTree = "<group>"; };
+		E6A6F0030000000000000003 /* ApexOnboardingModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexOnboardingModel.swift; sourceTree = "<group>"; };
 		45C25C83560F4FB3C2EF059F /* ApexUncertaintyView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApexUncertaintyView.swift; sourceTree = "<group>"; };
 		DA649E6A30C5C31C00CE4F43 /* ApexPumpManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApexPumpManager.swift; sourceTree = "<group>"; };
 		DA649E6B30C5C31C00CE4F43 /* ApexPumpManager+Commands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ApexPumpManager+Commands.swift"; sourceTree = "<group>"; };
@@ -523,6 +527,7 @@
 			isa = PBXGroup;
 			children = (
 				DA649E6930C5C31C00CE4F43 /* ApexPairingView.swift */,
+				E6A6F0030000000000000003 /* ApexOnboardingModel.swift */,
 				45C25C83560F4FB3C2EF059F /* ApexUncertaintyView.swift */,
 				DA649E6C30C5C31C00CE4F43 /* ApexPumpManager+UI.swift */,
 				DA649E6E30C5C31C00CE4F43 /* ApexPumpScreen.swift */,
@@ -859,6 +864,7 @@
 				688BA40ADDA837601F4EE4CF /* SmokeTests.swift */,
 				8A657D95A8BA4945963C8553 /* ApexBolusCancelTests.swift */,
 				E6A6F0010000000000000001 /* ApexPairingModelTests.swift */,
+				E6A6F0020000000000000002 /* ApexOnboardingModelTests.swift */,
 				F5A5F0010000000000000001 /* ApexPumpScreenModelTests.swift */,
 				E8A8F0010000000000000001 /* ApexAlertsTests.swift */,
 				B5A1E7500000000000000002 /* ApexAlertSequencerTests.swift */,
@@ -1112,6 +1118,7 @@
 				6A027FBA41F250603A7605BF /* SmokeTests.swift in Sources */,
 				FD88E4F561B84082BADF1B28 /* ApexBolusCancelTests.swift in Sources */,
 				E6A6E0010000000000000001 /* ApexPairingModelTests.swift in Sources */,
+				E6A6E0020000000000000002 /* ApexOnboardingModelTests.swift in Sources */,
 				F5A5E0010000000000000001 /* ApexPumpScreenModelTests.swift in Sources */,
 				E8A8E0010000000000000001 /* ApexAlertsTests.swift in Sources */,
 				B5A1E7500000000000000001 /* ApexAlertSequencerTests.swift in Sources */,
@@ -1136,6 +1143,7 @@
 				DA649E7730C5C31C00CE4F43 /* ApexPumpManagerState.swift in Sources */,
 				C7D2E8A91B4F6038A5D9E013 /* ApexPasswordStore.swift in Sources */,
 				DA649E7830C5C31C00CE4F43 /* ApexPairingView.swift in Sources */,
+				E6A6E0030000000000000003 /* ApexOnboardingModel.swift in Sources */,
 				E02A435949A049F837782E63 /* ApexUncertaintyView.swift in Sources */,
 				FDDDF8696EF9E1A9A8275773 /* ApexPumpManager+Compatibility.swift in Sources */,
 				39E9635A4744E995A2140854 /* ApexPumpManager+Pairing.swift in Sources */,
