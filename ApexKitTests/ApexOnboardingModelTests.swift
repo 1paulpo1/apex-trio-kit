@@ -1,4 +1,3 @@
-import ApexCore
 import Foundation
 import LoopKit
 import XCTest
@@ -65,6 +64,33 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertEqual(model.step, .pairing)
     }
 
+    func testSearchConnectAndSetPumpRequireTheirStep() {
+        let model = makeModel()
+        model.serial = "12345678"
+        XCTAssertTrue(model.canSearch)
+
+        model.searchForPump()                              // intro: the step gate refuses
+        XCTAssertEqual(model.search, .idle)
+        XCTAssertFalse(model.busy)
+
+        model.continueToPairing()
+        model.searchForPump()
+        model.foundForTesting(address: "ADDR")
+
+        var writes = 0
+        model.setupForApp = { completion in
+            writes += 1
+            completion(ApexPumpSetup.Outcome(failure: nil, enacted: true))
+        }
+        model.setPump()                                    // pairing: the step gate refuses
+        waitForMainQueueDrain()
+
+        XCTAssertEqual(writes, 0)
+        XCTAssertFalse(model.busy)
+        XCTAssertNil(model.setupError)
+        XCTAssertEqual(model.step, .pairing)
+    }
+
     // MARK: Search
 
     func testSearchFoundMovesToPasswordStepAndStopsScanning() {
@@ -107,6 +133,22 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertTrue(model.canSearch)                     // a timed-out search can run again
     }
 
+    func testChangingTheSerialInvalidatesTheFoundAddress() {
+        let model = makeModel()
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+        model.foundForTesting(address: "ADDR")
+        model.password = "654321"
+        XCTAssertTrue(model.canConnect)
+
+        model.serial = "87654321"                          // a different pump: the address is stale
+
+        XCTAssertEqual(model.search, .idle)
+        XCTAssertFalse(model.canConnect)
+        XCTAssertTrue(model.canSearch)                     // search the new serial instead
+    }
+
     // MARK: Connect
 
     func testConnectSuccessEntersSetupAndSetsPending() {
@@ -117,6 +159,7 @@ final class ApexOnboardingModelTests: XCTestCase {
         let model = makeModel(manager: manager, events: ApexOnboardingModel.Events(
             didCreate: { _ in created += 1 }, didFinish: { _ in }, didCancel: { _ in }
         ))
+        model.continueToPairing()
         model.serial = "12345678"
         model.searchForPump()
         model.foundForTesting(address: "NEW-ADDR")
@@ -128,6 +171,12 @@ final class ApexOnboardingModelTests: XCTestCase {
 
         XCTAssertEqual(model.step, .setup)
         XCTAssertTrue(manager.settings.state.setupPending) // Task 1: pair's success path set the flag
+        XCTAssertEqual(created, 1)
+        XCTAssertFalse(model.busy)
+
+        // The write step is the only place Connect runs: a second call from setup does nothing.
+        model.connect()
+        waitForMainQueueDrain()
         XCTAssertEqual(created, 1)
         XCTAssertFalse(model.busy)
     }
@@ -187,6 +236,11 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertFalse(model.canSetPump)
 
         model.insulin = .novolog
+        XCTAssertTrue(model.canSetPump)
+
+        model.heartbeat = 0                                   // a beat of zero is no heartbeat
+        XCTAssertFalse(model.canSetPump)
+        model.heartbeat = ApexConst.heartbeatPeriodDefault
         XCTAssertTrue(model.canSetPump)
 
         // An empty list from the app is not a missing choice: no requirement applies, as today.
@@ -251,18 +305,100 @@ final class ApexOnboardingModelTests: XCTestCase {
 
     func testCancelFromSetupForgetsPumpAndClearsPending() {
         let manager = setupPendingManager()
+        var finished = 0
         var cancelled = 0
         let model = makeModel(manager: manager, startAtSetup: true,
                               events: ApexOnboardingModel.Events(
-                                didCreate: { _ in }, didFinish: { _ in }, didCancel: { _ in cancelled += 1 }
+                                didCreate: { _ in }, didFinish: { _ in finished += 1 }, didCancel: { _ in cancelled += 1 }
                               ))
 
         model.cancel()
 
         XCTAssertEqual(cancelled, 1)
+        XCTAssertEqual(finished, 0)                        // nothing was handed to Trio
         XCTAssertFalse(manager.settings.state.setupPending)
         XCTAssertFalse(manager.settings.state.onboarded)
         XCTAssertEqual(manager.settings.state.serialNumber, "")
+    }
+
+    func testCancelFromIntroFiresDidCancelAndLeavesTheManagerAlone() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        var cancelled = 0
+        let model = makeModel(manager: manager, events: ApexOnboardingModel.Events(
+            didCreate: { _ in }, didFinish: { _ in }, didCancel: { _ in cancelled += 1 }
+        ))
+        XCTAssertEqual(model.step, .intro)
+
+        model.cancel()
+
+        XCTAssertEqual(cancelled, 1)
+        // Nothing was paired: the pairing cancel is a no-op and the manager keeps its (empty) state.
+        XCTAssertFalse(manager.settings.state.onboarded)
+        XCTAssertFalse(manager.settings.state.setupPending)
+        XCTAssertEqual(manager.settings.state.serialNumber, "")
+        XCTAssertEqual(manager.settings.state.pumpAddress, "")
+    }
+
+    func testCancelFromPairingCancelsThePairingAndRollsBack() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        // The pump never answers: the pairing stays in flight until the cancel rolls it back.
+        manager.driver.pairHook = { _ in }
+        defer { manager.driver.pairHook = nil }
+        var cancelled = 0
+        let model = makeModel(manager: manager, events: ApexOnboardingModel.Events(
+            didCreate: { _ in }, didFinish: { _ in }, didCancel: { _ in cancelled += 1 }
+        ))
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+        model.foundForTesting(address: "NEW-ADDR")
+        model.password = "654321"
+        model.connect()
+        waitForMainQueueDrain(times: 1)
+        XCTAssertTrue(model.busy)
+        XCTAssertEqual(manager.settings.state.serialNumber, "12345678") // the attempt wrote it
+
+        model.cancel()
+        waitForMainQueueDrain(times: 1)
+
+        XCTAssertEqual(cancelled, 1)
+        // The manager cancelled the attempt: `pair`'s transaction rolled the snapshot back and the
+        // model got the cancellation through its completion.
+        XCTAssertEqual(manager.settings.state.serialNumber, "")
+        XCTAssertEqual(manager.settings.state.pumpAddress, "")
+        XCTAssertNil(manager.settings.state.insulinType)
+        XCTAssertFalse(manager.settings.state.onboarded)
+        XCTAssertFalse(manager.settings.state.setupPending)
+        XCTAssertEqual(model.message, "Pairing was cancelled.")
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(model.step, .pairing)                // no nonsense step change on cancel
+    }
+
+    func testClearSetupErrorDismissesTheAlertWithoutRerunningTheWrite() {
+        let manager = setupPendingManager()
+        var writes = 0
+        var finished = 0
+        let model = makeModel(manager: manager, startAtSetup: true,
+                              events: ApexOnboardingModel.Events(
+                                didCreate: { _ in }, didFinish: { _ in finished += 1 }, didCancel: { _ in }
+                              ))
+        model.setupForApp = { completion in
+            writes += 1
+            completion(ApexPumpSetup.Outcome(failure: "The pump did not answer.", enacted: false))
+        }
+
+        model.setPump()
+        waitForMainQueueDrain()
+        XCTAssertEqual(model.setupError, "The pump did not answer.")
+
+        model.clearSetupError()
+        waitForMainQueueDrain()
+
+        XCTAssertNil(model.setupError)
+        XCTAssertEqual(writes, 1)                           // dismissing the alert reruns nothing
+        XCTAssertTrue(manager.settings.state.setupPending)
+        XCTAssertEqual(finished, 0)
+        XCTAssertFalse(model.busy)
     }
 
     func testLateSetPumpOutcomeAfterCancelIsIgnored() {
@@ -278,13 +414,15 @@ final class ApexOnboardingModelTests: XCTestCase {
         model.insulin = .humalog
         model.heartbeat = 3
         model.setPump()
+        waitForMainQueueDrain(times: 1)         // the seam now holds the completion: the write is in flight
+        XCTAssertNotNil(outcome)
         XCTAssertTrue(model.busy)
 
         // Cancel while the write is in flight: the generation is bumped and the pump forgotten.
         model.cancel()
         XCTAssertEqual(cancelled, 1)
 
-        // The late success must neither clear the flag nor complete onboarding.
+        // The late success must neither persist anything nor complete onboarding.
         outcome?(ApexPumpSetup.Outcome(failure: nil, enacted: true))
         waitForMainQueueDrain()
 
@@ -293,6 +431,36 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertEqual(manager.settings.state.heartbeatPeriod, ApexConst.heartbeatPeriodDefault)
         XCTAssertFalse(manager.settings.state.onboarded)
         XCTAssertFalse(manager.settings.state.setupPending) // cleared by forgetPump, not by the late write
+        XCTAssertNil(model.setupError)
+    }
+
+    func testStopInvalidatesAnInFlightSetPumpOutcomeWithoutForgettingThePump() {
+        let manager = setupPendingManager()
+        var finished = 0
+        let model = makeModel(manager: manager, insulinTypes: [.humalog], startAtSetup: true,
+                              events: ApexOnboardingModel.Events(
+                                didCreate: { _ in }, didFinish: { _ in finished += 1 }, didCancel: { _ in }
+                              ))
+        var outcome: ((ApexPumpSetup.Outcome) -> Void)?
+        model.setupForApp = { completion in outcome = completion }
+        model.insulin = .humalog
+        model.heartbeat = 3
+        model.setPump()
+        waitForMainQueueDrain(times: 1)
+        XCTAssertNotNil(outcome)
+        XCTAssertTrue(model.busy)
+
+        // Teardown while the write is in flight: the generation moves on, but nothing is forgotten.
+        model.stop()
+        outcome?(ApexPumpSetup.Outcome(failure: nil, enacted: true))
+        waitForMainQueueDrain()
+
+        XCTAssertEqual(finished, 0)
+        XCTAssertNil(manager.settings.state.insulinType)
+        XCTAssertEqual(manager.settings.state.heartbeatPeriod, ApexConst.heartbeatPeriodDefault)
+        XCTAssertTrue(manager.settings.state.setupPending)  // still awaiting Set pump, not forgotten
+        XCTAssertTrue(manager.settings.state.onboarded)
+        XCTAssertNil(model.setupError)
     }
 
     // MARK: Recovered start

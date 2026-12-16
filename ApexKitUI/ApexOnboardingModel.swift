@@ -31,7 +31,13 @@ final class ApexOnboardingModel: ObservableObject {
     }
 
     @Published private(set) var step: Step
-    @Published var serial = ""
+    @Published var serial = "" {
+        // The found address belongs to the serial that was searched for: editing the serial makes
+        // it stale, so the flow goes back to searching instead of connecting to the old pump.
+        didSet {
+            if case .found = search { search = .idle }
+        }
+    }
     @Published var password = "" {
         // An acknowledgement made for the no-password reading does not carry to a later one:
         // coming back to 000000 after a real password asks for it again.
@@ -106,7 +112,7 @@ final class ApexOnboardingModel: ObservableObject {
     }
 
     var canSetPump: Bool {
-        (insulinTypes.isEmpty || insulin != nil) && !busy
+        (insulinTypes.isEmpty || insulin != nil) && heartbeat > 0 && !busy
     }
 
     /// Why Search or Connect is still disabled, in the same order and wording as today: the serial
@@ -137,7 +143,7 @@ final class ApexOnboardingModel: ObservableObject {
     /// scanner stops and the flow moves to the password step, keeping the found address; on
     /// timeout, a not-found message is published and the flow stays at pairing.
     func searchForPump() {
-        guard canSearch else { return }
+        guard step == .pairing, canSearch else { return }
         let wanted = serial.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = ApexFrame.identityPrefix + wanted
         searchedName = name
@@ -196,7 +202,7 @@ final class ApexOnboardingModel: ObservableObject {
     /// the password step with the pairing message: a pump that vanished after the find is never
     /// silently proceeded past.
     func connect() {
-        guard canConnect, case let .found(address) = search else { return }
+        guard step == .pairing, canConnect, case let .found(address) = search else { return }
         let wanted = serial.trimmingCharacters(in: .whitespacesAndNewlines)
         busy = true
         message = String(localized: "Found. Connecting.", comment: "Apex pairing message when the pump is found and connecting")
@@ -218,7 +224,7 @@ final class ApexOnboardingModel: ObservableObject {
     /// clearing `setupPending`; on failure, the alert text with nothing persisted. All on the main
     /// queue, and outcomes are ignored once the write generation moved on (a cancel, a retry).
     func setPump() {
-        guard canSetPump else { return }
+        guard step == .setup, canSetPump else { return }
         busy = true
         message = String(
             localized: "Setting the pump up for the app.",
@@ -261,6 +267,12 @@ final class ApexOnboardingModel: ObservableObject {
         setPump()
     }
 
+    /// Dismiss the failed-Set alert without running the write again, so the view can close it
+    /// without a second attempt behind the user's back.
+    func clearSetupError() {
+        setupError = nil
+    }
+
     /// Cancel onboarding, rolling back everything the flow did. From the introduction nothing was
     /// done yet; from pairing the in-flight attempt is cancelled; from setup the pump is forgotten
     /// (which clears `setupPending` with it) and the write generation moves on, so a late Set pump
@@ -279,9 +291,12 @@ final class ApexOnboardingModel: ObservableObject {
         }
     }
 
-    /// View teardown: the search stops and any pairing in flight is cancelled.
+    /// View teardown: the search stops and any pairing in flight is cancelled. A Set pump write in
+    /// flight is invalidated too, so its late outcome can neither persist nor call the delegates;
+    /// unlike cancel, the pump is not forgotten.
     func stop() {
         searchAttempt += 1
+        setupWrite += 1
         scanner.stop()
         pumpManager.cancelPairing()
     }
