@@ -1,14 +1,16 @@
-/// A bolus of ours, from the order to its end, all in one turn. Nothing is read of the pump
-/// around it: the command itself shows whether the link works, and a pump that takes no command
-/// (an alarm, waiting for priming) refuses it. The journal is read only at the heartbeat.
+/// A bolus of ours, from the order to its end, all in one turn. One fresh status read precedes it on
+/// the driver queue: that read shows whether the link works and whether the pump takes a command (an
+/// alarm, waiting for priming, a lock), and latches the bolus speed. Nothing else is read of the pump
+/// around it. The journal is read only at the heartbeat.
 ///
 /// 1. The bolus: a state of the whole driver, see `ApexBolusDelivery`: nothing is asked of the pump in it.
 ///    The moment the pump accepts it, our picture of it is opened and its row goes to the host app at the
 ///    ordered dose, see `BolusAccount.commandAccepted`. While it runs, the picture keeps the progress frames.
-/// 2. It ends with the completion frame, the accepted cancel, or the end by the ordered dose (see
-///    `BolusTiming`) and five seconds more. The picture keeps what the pump showed last, the cancel and
-///    the completion. When the pump's last word was seen and it gave less than ordered, the row shows
-///    that at once, see `BolusAccount.seenRow`.
+/// 2. It ends with the completion frame, the accepted cancel, or the deadline: the end by the ordered
+///    dose (see `BolusTiming`) and five seconds more, moved to the moment the delivered amount advances
+///    plus `afterEndMs` and the slow portion interval while it stays below the ordered dose. The picture
+///    keeps what the pump showed last, the cancel and the completion. When the pump's last word was seen
+///    and it gave less than ordered, the row shows that at once, see `BolusAccount.seenRow`.
 /// 3. The reconciliation at the next heartbeat with no bolus running holds the picture against the
 ///    pump's records and its total, and closes it, see `BolusReconciliation`. A heartbeat noted during the
 ///    bolus is answered as a heartbeat once the bolus ends.
@@ -21,10 +23,12 @@ public final class BolusCommand {
     private let pumpState: ApexPumpState
     private let heartbeatTick: ApexHeartbeatAnswering
     private let trace: ApexTrace
+    private let readStatus: () -> ApexPumpState.StatusCard?
 
     public init(
         _ log: ApexLog, _ delivery: ApexBolusDelivery, _ store: ApexStore, _ carrier: HostCarrier,
-        _ pumpState: ApexPumpState, _ heartbeatTick: ApexHeartbeatAnswering, _ trace: ApexTrace
+        _ pumpState: ApexPumpState, _ heartbeatTick: ApexHeartbeatAnswering, _ trace: ApexTrace,
+        readStatus: @escaping () -> ApexPumpState.StatusCard?
     ) {
         self.log = log
         self.delivery = delivery
@@ -33,6 +37,7 @@ public final class BolusCommand {
         self.pumpState = pumpState
         self.heartbeatTick = heartbeatTick
         self.trace = trace
+        self.readStatus = readStatus
     }
 
     /// What the command reports: `success` false with `enacted` true is a bolus that fell short.
@@ -89,6 +94,12 @@ public final class BolusCommand {
         }
         if abs(units - asked) > 1e-9 {
             log.warn("Apex: a bolus of \(asked) U is not on the pump's step, delivering \(units) U")
+        }
+        guard readStatus() != nil else {
+            return Result(success: false, enacted: false, deliveredUnits: 0, failure: .notConnected)
+        }
+        guard !pumpState.takesNoCommands else {
+            return Result(success: false, enacted: false, deliveredUnits: 0, failure: .pumpNotTakingCommands)
         }
         let account = BolusAccount(store, serial)
         var action: Action?

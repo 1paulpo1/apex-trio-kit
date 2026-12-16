@@ -19,12 +19,52 @@ private final class BolusCommandBench {
     let preferences = TestPreferences()
     let heartbeat = FakeHeartbeat()
     let delivery: ApexBolusDelivery
-    let command: BolusCommand
+    lazy var command: BolusCommand = BolusCommand(
+        log, delivery, store, carrier, state, heartbeat, ApexTrace(log, preferences, time),
+        readStatus: { [self] in
+            if let scriptedFresh { return scriptedFresh() }
+            return state.statusCard
+        }
+    )
+    var scriptedFresh: (() -> ApexPumpState.StatusCard?)?
 
     init() {
         state.serialNumber = "12345678"
         delivery = ApexBolusDelivery(log, time, port)
-        command = BolusCommand(log, delivery, store, carrier, state, heartbeat, ApexTrace(log, preferences, time))
+        state.applyStatus(
+            deliveryStatus(), raw: [], readAtMs: 1_000,
+            settings: Self.settings(lowBolusSpeed: false)
+        )
+    }
+
+    static func settings(lowBolusSpeed: Bool) -> ApexSettings {
+        ApexSettings(
+            lowBolusSpeed: lowBolusSpeed,
+            keypadLock: false,
+            autoOff: true,
+            basalPatterns: false,
+            dailyLimitEnabled: false,
+            english: true,
+            alarmSignalType: ApexSettings.alarmTypeSound,
+            brightnessLevel: 0,
+            autoOffHours: 4,
+            lowInsulinUnits: 20,
+            lowInsulinHalfHours: 8,
+            extendedBolusAllowed: false,
+            bgReminder: false,
+            alarmDuration: ApexSettings.alarmDurationNormal,
+            screenTimeoutRaw: 150,
+            dailyLimitUnits: 100,
+            maxBasalRaw: 100,
+            maxBolusRaw: 240
+        )
+    }
+
+    func applyFresh(locked: Bool = false, lowBolusSpeed: Bool = false) {
+        state.applyStatus(
+            deliveryStatus(locked: locked), raw: [], readAtMs: 2_000,
+            settings: Self.settings(lowBolusSpeed: lowBolusSpeed)
+        )
     }
 }
 
@@ -84,6 +124,47 @@ final class BolusCommandTests: XCTestCase {
         XCTAssertTrue(result.cancelWasConfirmed)
         XCTAssertTrue(bench.port.commands.isEmpty)
         XCTAssertTrue(bench.store.cells("12345678").isEmpty)
+    }
+
+    func testANilFreshReadSendsNothingAndOpensNoAction() {
+        let bench = BolusCommandBench()
+        bench.scriptedFresh = { nil }
+
+        let result = bench.command.deliver(asked: 0.1, type: "NORMAL", serial: "12345678")
+
+        XCTAssertEqual(result.failure, .notConnected)
+        XCTAssertFalse(result.enacted)
+        XCTAssertTrue(bench.port.commands.isEmpty)
+        XCTAssertTrue(bench.store.cells("12345678").isEmpty)
+    }
+
+    func testAFreshLockedStatusRefusesBeforeAnyCommandFrame() {
+        let bench = BolusCommandBench()
+        bench.scriptedFresh = {
+            bench.applyFresh(locked: true)
+            return bench.state.statusCard
+        }
+
+        let result = bench.command.deliver(asked: 0.1, type: "NORMAL", serial: "12345678")
+
+        XCTAssertEqual(result.failure, .pumpNotTakingCommands)
+        XCTAssertFalse(result.enacted)
+        XCTAssertTrue(bench.port.commands.isEmpty)
+    }
+
+    func testAFreshSlowStatusLatchesSlowSpeed() throws {
+        let bench = BolusCommandBench()
+        bench.scriptedFresh = {
+            bench.applyFresh(lowBolusSpeed: true)
+            return bench.state.statusCard
+        }
+        bench.port.answerForOpcode = { _ in .accepted }
+
+        let result = bench.command.deliver(asked: 0.1, type: "NORMAL", serial: "12345678")
+
+        XCTAssertTrue(result.enacted)
+        let action = try XCTUnwrap(bench.store.cells("12345678").first?.action)
+        XCTAssertTrue(action.slowSpeed)
     }
 
     func testACancelAcceptedByThePumpIsReportedAsConfirmed() {
