@@ -515,10 +515,10 @@ final class ApexPumpScreenModel: ObservableObject {
         return percent <= 10
     }
 
-    /// The pump-alarm text shared by the banner and the announcement: the count is shown
-    /// only when more than one alarm is active.
+    /// The pump-alarm text of the announcement: the count is shown only when more than one
+    /// alarm is active.
     static func alarmText(alarmCount: Int) -> String {
-        let base = String(localized: "Pump alarm", comment: "Apex banner shown while a pump alarm is active")
+        let base = String(localized: "Pump alarm", comment: "Apex announcement of an active pump alarm")
         return alarmCount > 1 ? "\(base) (\(alarmCount))" : base
     }
 
@@ -948,24 +948,6 @@ struct ApexPumpScreen: View {
         }
     }
     
-    private func statusBlock(_ title: String, _ value: String, spoken: String, sensitive: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            Text(value)
-                .font(.title3)
-                .fontWeight(.semibold)
-                .monospacedDigit()
-                .privacySensitive(sensitive)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(title)
-        .accessibilityValue(spoken)
-    }
-
     @ViewBuilder
     private func actionLabel(_ title: String, busy: String?) -> some View {
         if let busy {

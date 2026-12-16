@@ -149,6 +149,7 @@ final class TestTime: ApexTime {
         sleeps.append(ms)
         now += ms
         uptime += ms
+        guard !scheduled.isEmpty else { return }
         while let next = scheduled.indices
             .filter({ scheduled[$0].at <= uptime })
             .min(by: { (scheduled[$0].at, $0) < (scheduled[$1].at, $1) }) {
