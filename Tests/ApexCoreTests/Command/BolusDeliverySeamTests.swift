@@ -223,4 +223,67 @@ final class BolusDeliverySeamTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(time.uptimeMs(), 1_000_000 + 15_200)
         XCTAssertLessThanOrEqual(time.uptimeMs(), 1_000_000 + 15_200 + 1_000)
     }
+
+    func testADuplicateProgressFrameDoesNotExtendTheWatch() {
+        let time = TestTime()
+        let port = ScriptedCommandPort()
+        port.answer = .accepted
+        let delivery = ApexBolusDelivery(
+            CollectingLog(), time, port,
+            timing: ApexBolusTiming(firstProgressWaitMs: 100, pollMs: 10)
+        )
+        func progress(_ steps: UInt16) -> ApexResponseFrame {
+            ApexResponseFrame(pumpFrame(
+                object: ApexProtocol.ObjectType.bolusProgress,
+                payload: [UInt8(steps & 0xFF), UInt8(steps >> 8)]
+            ))
+        }
+        // The first advance (+5_200 -> 0.025) extends the watch; the same 0.025 reported again
+        // (+10_200) is no advance, so it must not push the deadline a second time: the watch ends
+        // at the single-advance bound (+15_200), incomplete, no hang.
+        time.schedule(atUptimeMs: 1_000_000 + 5_200) { delivery.onProgress(progress(1)) }
+        time.schedule(atUptimeMs: 1_000_000 + 10_200) { delivery.onProgress(progress(1)) }
+
+        let outcome = delivery.bolus(
+            units: 0.1, durationMs: BolusTiming.durationMs(units: 0.1, slowSpeed: false),
+            onAccepted: { _ in }, onProgress: { _ in }, onHeartbeat: { _ in }
+        )
+
+        guard case let .delivered(delivered) = outcome else { return XCTFail("expected a delivered bolus") }
+        XCTAssertFalse(delivered.completed)
+        XCTAssertEqual(delivered.reportedUnits, 0.025, accuracy: 1e-9)
+        XCTAssertGreaterThanOrEqual(time.uptimeMs(), 1_000_000 + 15_200)
+        XCTAssertLessThanOrEqual(time.uptimeMs(), 1_000_000 + 15_200 + 1_000)
+    }
+
+    func testAStallAfterTwoAdvancesEndsTheWatchAtTheLastAdvance() {
+        let time = TestTime()
+        let port = ScriptedCommandPort()
+        port.answer = .accepted
+        let delivery = ApexBolusDelivery(
+            CollectingLog(), time, port,
+            timing: ApexBolusTiming(firstProgressWaitMs: 100, pollMs: 10)
+        )
+        func progress(_ steps: UInt16) -> ApexResponseFrame {
+            ApexResponseFrame(pumpFrame(
+                object: ApexProtocol.ObjectType.bolusProgress,
+                payload: [UInt8(steps & 0xFF), UInt8(steps >> 8)]
+            ))
+        }
+        // Two advances (+5_200 -> 0.025, +10_200 -> 0.05) each extend the watch; the last one
+        // sets the deadline at +20_200. Nothing more arrives: the watch ends there, incomplete.
+        time.schedule(atUptimeMs: 1_000_000 + 5_200) { delivery.onProgress(progress(1)) }
+        time.schedule(atUptimeMs: 1_000_000 + 10_200) { delivery.onProgress(progress(2)) }
+
+        let outcome = delivery.bolus(
+            units: 0.1, durationMs: BolusTiming.durationMs(units: 0.1, slowSpeed: false),
+            onAccepted: { _ in }, onProgress: { _ in }, onHeartbeat: { _ in }
+        )
+
+        guard case let .delivered(delivered) = outcome else { return XCTFail("expected a delivered bolus") }
+        XCTAssertFalse(delivered.completed)
+        XCTAssertEqual(delivered.reportedUnits, 0.05, accuracy: 1e-9)
+        XCTAssertGreaterThanOrEqual(time.uptimeMs(), 1_000_000 + 20_200)
+        XCTAssertLessThanOrEqual(time.uptimeMs(), 1_000_000 + 20_200 + 1_000)
+    }
 }
