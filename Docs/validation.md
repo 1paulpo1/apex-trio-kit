@@ -1,0 +1,123 @@
+# Validation checklist
+
+Use this file for bench and field runs. Copy the run record at the end, fill it in while the run is
+going, and link the finished record from `Docs/status.md`. Do not paste raw logs, serial numbers,
+or passwords into the repository.
+
+## 1. Automated checks
+
+Run these on the exact commits you are about to install:
+
+```bash
+swift test
+```
+
+From a Trio checkout root:
+
+```bash
+CI=true xcodebuild test -workspace Trio.xcworkspace -scheme ApexKit \
+  -destination 'platform=iOS Simulator,name=<iPhone>,OS=<OS>' \
+  -skipPackagePluginValidation -skipMacroValidation -only-testing:ApexKitTests
+```
+
+Record the test counts from the actual output. Counts change as tests are added; a run record with
+a bare "tests pass" is not evidence.
+
+Replay characterization tests for captured pump answers are part of the suites above. There is no
+separate replay command.
+
+## 2. Device capture gates
+
+These two checks stayed open after the code merged. Each one closes only with a recorded export
+count from a device build.
+
+### Readable APXT trace
+
+1. Enable **Readable trace in exported log** on the pump screen.
+2. Let at least one heartbeat complete.
+3. Export the log and count `APXT|` lines.
+4. Confirm the lines are readable, not `<private>`.
+
+Pass: `APXT|` count is greater than zero and the lines are readable. If the count is zero, record
+the blocked export path (`OSLogCapture` scope/level) in the run record instead of guessing.
+
+### Deep BLE logging
+
+1. Enable **Deep BLE logging (raw traffic)**.
+2. Run one heartbeat and one bolus.
+3. Export the log and count `DEEP|` lines.
+4. Confirm the lines are not `<private>`, at least one full-size frame line is present without
+   truncation, and the TX hex matches the exchange outcome.
+
+Pass: `DEEP|` count is greater than zero, one full frame survives untruncated, and the TX hex is
+byte-exact. Record the count and the longest line length you observed. Deep exports contain the
+serial number and any password-change payload; handle the file as private.
+
+## 3. Bench scenarios
+
+Run on a real pump before calling a build field-tested. Mark each scenario pass, fail, or not run,
+and write the evidence next to it.
+
+| Scenario | What to do | Pass condition |
+| --- | --- | --- |
+| Pairing | Pair with serial, password, and insulin type. Try a wrong password first. | Wrong password is refused without a half-pairing. Correct pairing completes once. |
+| Setup and settings | Run pump setup, change low-reservoir, alarm signal/duration, display, language, and heartbeat. Restart the app. | Values read back unchanged. No unrelated setting changes. |
+| Heartbeat | Watch several cycles on the pump screen. | Status advances with the configured period. No unexplained stale state. |
+| Temporary basal | Run a nonzero temp and a 0 U/h temp. Let each expire or cancel it. | Temp is enacted and finalized. Delivery returns to the scheduled rate. Exact-step rates produce no false off-step warning. |
+| Bolus and SMB | Deliver a manual bolus and let an SMB run. Include an exact-step manual bolus in the 2.025 U regression case when you can. | Pump journal and daily statistics reconcile within one 0.025 U step. No delivered bolus ends as `oursNoRecord` at 0 U. No duplicate command after reconnect or relaunch. |
+| Suspend and resume | Suspend from the app and resume. Suspend on the pump and resume if the pump allows it. | Screen, driver, and pump agree. Nothing delivers while suspended. |
+| Pump alarms | Use a code that occurs, or leave this unrun. | The active-alarms section names the code and the action. Settings stay blocked while it is active. The LoopKit alert issues once and retracts when the code clears. An unknown code shows its number and no guessed name. |
+| Disconnect and relaunch | Drop Bluetooth, then relaunch Trio during an idle period. Repeat once with a temp basal active if planned. | Reconnect and reconciliation complete. No insulin command is sent twice. No mismatch stays unresolved without a note in the record. |
+| Battery | Record volts, bars, and percent at start, at a low reading, and at the end. Use an alkaline cell. | Volts are recorded. Percent is labelled as gauge. A 0.00 V reading is recorded as suspect data, not used as evidence of an empty cell. |
+| Forget and re-pair | Only at the end of a run, if planned. | Pump alarms retract, stored secrets are cleared or replaced by the new pairing, and a fresh pairing works. |
+
+## 4. Field soak
+
+A release-candidate claim needs one continuous closed-loop run on a single named build.
+
+- Record the start commits before the run. If the build changes mid-run, start a new record.
+- Note battery changes, refills, and every incident on the day it happens.
+- Export and count at the end: loop starts and enacted determinations, temp segments/minutes/units,
+  SMBs, manual boluses, reservoir start/end, read-timeout incidents, `pump_down`, `oursNoRecord`,
+  `journalMismatch`/`accountOpen`, CodeFault refusals, alarm episodes.
+
+Pass conditions:
+
+- No unexplained lost delivery.
+- No unresolved `journalMismatch` or open bolus account at the end. Acknowledged mismatches are
+  recorded with their amounts.
+- Read timeouts recovered by retry and counted. A rising count is a finding, not a footnote.
+- No duplicate bolus or temp after a reconnect or relaunch.
+- Every incident is either explained in the record or carried into `Docs/status.md`.
+
+## 5. Past runs
+
+| Window | Builds | Record |
+| --- | --- | --- |
+| 2026-12-04 … 2026-12-09 | `e7b25bf`, `20b993c`, `219579c`, `961d39d`, `90d956f` | [Seven-day observations](2026-12-09-seven-day-log-observations.md) |
+| 2026-12-07 … 2026-12-14 | `90d956f`, `aa87ff6`, bench `e7b25bf`, `27bdcf0` | [Seven-day observations](2026-12-14-seven-day-log-observations.md) |
+| 2026-12-15 | ApexKit `b50b8cf` bench build | Built for device testing. No run recorded yet. |
+
+## Run record template
+
+Copy this block for each run:
+
+```text
+Run:
+Operator:
+ApexKit commit:
+Trio commit / build:
+SyaiKit commit (if used):
+iPhone / iOS:
+Pump firmware / protocol:
+Battery cell:
+CGM:
+Planned duration:
+Automated checks: command, test count, result
+Capture gates: APXT count / DEEP count / result
+Scenario results: pass, fail, or not run, with one line of evidence each
+End counts: loops, temps, SMBs, manual boluses, reservoir, timeouts, mismatches, alarms
+Incidents:
+Open items carried to status.md:
+Result: pass / fail / incomplete
+```
