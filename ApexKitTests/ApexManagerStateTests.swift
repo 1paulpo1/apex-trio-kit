@@ -316,6 +316,23 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertNil(coordinator.completionDelegate)
     }
 
+    @MainActor
+    func testUICoordinatorLoadsOneScreenForPendingAndFreshManagers() {
+        let fresh = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        let freshCoordinator = ApexUICoordinator(pumpManager: fresh, setup: nil, insulinTypes: [])
+        freshCoordinator.loadViewIfNeeded()
+        XCTAssertEqual(freshCoordinator.viewControllers.count, 1)
+
+        var pendingState = ApexManagerState()
+        pendingState.serialNumber = "12345678"
+        pendingState.onboarded = true
+        pendingState.setupPending = true
+        let pending = ApexPumpManager(state: pendingState, passwords: ApexMemoryPasswordStore())
+        let pendingCoordinator = ApexUICoordinator(pumpManager: pending, setup: nil, insulinTypes: [])
+        pendingCoordinator.loadViewIfNeeded()
+        XCTAssertEqual(pendingCoordinator.viewControllers.count, 1)
+    }
+
     func testLogLinesCarryAnISO8601Stamp() throws {
         let log = ApexManagerLog()
         log.info("stamp info message")

@@ -110,7 +110,9 @@ final class ApexOnboardingModel: ObservableObject {
         self.pumpManager = pumpManager
         self.insulinTypes = insulinTypes
         self.events = events
-        self.insulin = insulinTypes.first
+        // No insulin preselect: the setup step requires an explicit choice when LoopKit offers
+        // types, and a preselected default would make that gate unreachable.
+        self.insulin = nil
         self.heartbeat = ApexConst.heartbeatPeriodDefault
         self.recovered = startAtSetup
         self.step = startAtSetup ? .setup : .intro
