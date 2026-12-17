@@ -92,7 +92,41 @@ struct ApexOnboardingView: View {
         // modifier covers a host that puts this view in a SwiftUI sheet.
         .interactiveDismissDisabled()
         .background(ModalDismissBlocker())
+        .animation(.easeInOut, value: model.step)
+        .onChange(of: model.search) { _, newSearch in
+            if case .found = newSearch { successHaptic() }
+        }
+        .onChange(of: model.step) { _, newStep in
+            if newStep == .setup { successHaptic() }
+        }
+        .onChange(of: model.pairingError) { _, error in
+            if error != nil { errorHaptic() }
+        }
+        .onChange(of: model.setupError) { _, error in
+            if error != nil { errorHaptic() }
+        }
         .onDisappear { model.stop() }
+    }
+
+    private func successHaptic() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    private func errorHaptic() {
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+    }
+
+    /// The one primary action of a screen, pinned to the bottom edge so every step offers its
+    /// next action in the same place, above the keyboard's accessory area.
+    private func primaryCTA<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 8) {
+            content()
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
     }
 
     // MARK: Introduction
@@ -106,33 +140,41 @@ struct ApexOnboardingView: View {
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFit()
-                            .frame(height: 140)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 8)
+                            .frame(height: 120)
                             .accessibilityHidden(true)
                         Spacer()
                     }
                 }
             }
+            .listRowBackground(Color.clear)
+            
             Section(header: Text(String(localized: "Before you start", comment: "Apex introduction section header for the preparation guidance"))) {
                 ForEach(introLines, id: \.self) { line in
                     Label(line, systemImage: "checkmark.circle")
                 }
             }
-            Section(footer: Text(String(
-                localized: "This driver is for bench tests only. It is not tested for use on a person.",
-                comment: "Apex onboarding bench-test disclaimer"
-            ))) {
-                Button {
-                    model.continueToPairing()
-                } label: {
-                    Text(String(localized: "Continue", comment: "Apex introduction button that moves to the pairing step"))
-                        .frame(maxWidth: .infinity)
-                }
+            Section {
+            } footer: {
+                Text(String(
+                    localized: "This driver is for bench tests only. It is not tested for use on a person.",
+                    comment: "Apex onboarding bench-test disclaimer"
+                ))
             }
         }
         .navigationTitle(String(localized: "Welcome!", comment: "Apex onboarding welcome navigation title"))
         .toolbar { cancelToolbar }
+        .safeAreaInset(edge: .bottom) {
+            primaryCTA {
+                Button {
+                    withAnimation { model.continueToPairing() }
+                } label: {
+                    Text(String(localized: "Continue", comment: "Apex introduction button that moves to the pairing step"))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+            }
+        }
     }
 
     // MARK: Pairing
@@ -163,12 +205,20 @@ struct ApexOnboardingView: View {
                     }
                 }
             }
+            .listRowBackground(Color.clear)
+            
             Section(
-                header: Text(String(localized: "Pump", comment: "Apex pairing section header for the pump serial")),
-                footer: Text(String(
-                    localized: "The serial number is printed on the pump: eight digits. The app looks for the pump that advertises it.",
-                    comment: "Apex pairing guidance on the serial number"
-                ))
+                header: Text(String(localized: "Connect you pump", comment: "Apex pairing section header for the pump serial")),
+                footer: VStack(alignment: .leading, spacing: 4) {
+                    Text(String(
+                        localized: "The serial number is printed on the pump: eight digits. The app looks for the pump that advertises it. Keep the pump near the phone and wake its screen while the app looks for it.",
+                        comment: "Apex pairing guidance on the serial number and on keeping the pump near the phone while searching"
+                    ))
+                    if let hint = model.serialHint {
+                        Text(hint)
+                            .font(.footnote)
+                    }
+                }
             ) {
                 TextField(
                     String(localized: "Serial number", comment: "Apex pairing serial number field label"),
@@ -178,9 +228,6 @@ struct ApexOnboardingView: View {
                 .focused($focus, equals: .serial)
                 .disabled(model.busy || model.foundAddress != nil)
                 .privacySensitive()
-                if let hint = model.serialHint {
-                    hintText(hint)
-                }
                 if let address = model.foundAddress {
                     LabeledContent(String(localized: "Found pump", comment: "Apex pairing row label naming the pump the search found")) {
                         Text(model.foundPumpName ?? "")
@@ -195,17 +242,18 @@ struct ApexOnboardingView: View {
             }
             if case .found = model.search {
                 passwordSection
-            } else {
-                searchSection
             }
         }
+        .animation(.easeInOut, value: model.foundAddress != nil)
         .scrollDismissesKeyboard(.interactively)
         // A revealed password is not carried back into the pairing screen from setup.
         .onDisappear { showPassword = false }
-        .navigationTitle(String(localized: "Pair the pump", comment: "Apex pairing screen title"))
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(String(localized: "Pairing", comment: "Apex pairing screen title"))
         .toolbar {
             cancelToolbar
+        }
+        .safeAreaInset(edge: .bottom) {
+            pairingCTA
         }
         .alert(
             String(localized: "Could not pair the pump", comment: "Apex pairing alert title when the search or connection failed"),
@@ -219,21 +267,6 @@ struct ApexOnboardingView: View {
             }
         } message: {
             Text(model.pairingError ?? "")
-        }
-    }
-
-    private var searchSection: some View {
-        Section(footer: Text(String(
-            localized: "Keep the pump near the phone and wake its screen while the app looks for it.",
-            comment: "Apex pairing guidance while looking for the pump"
-        ))) {
-            Button(String(localized: "Search", comment: "Apex pairing button that looks for the pump")) {
-                model.searchForPump()
-            }
-            .disabled(!model.canSearch)
-            if model.busy {
-                progressRow
-            }
         }
     }
 
@@ -291,17 +324,43 @@ struct ApexOnboardingView: View {
                     ))
                 }
             }
-            Section {
-                Button(String(localized: "Connect", comment: "Apex pairing button that connects to the found pump")) {
-                    model.connect()
+        }
+    }
+
+    /// The pairing screen's primary action, pinned to the bottom edge like every other step's:
+    /// Search until the pump is found, Connect afterwards. A password-related hint sits above
+    /// the button as caption text, outside any card; the serial hint lives in the serial
+    /// section's footer.
+    private var pairingCTA: some View {
+        primaryCTA {
+            if model.busy {
+                progressRow
+            } else if let hint = model.findHint, model.serialComplete {
+                Text(hint)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if case .found = model.search {
+                Button {
+                    withAnimation { model.connect() }
+                } label: {
+                    Text(String(localized: "Connect", comment: "Apex pairing button that connects to the found pump"))
+                        .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .disabled(!model.canConnect)
-                if let hint = model.findHint, !model.busy {
-                    hintText(hint)
+            } else {
+                Button {
+                    withAnimation { model.searchForPump() }
+                } label: {
+                    Text(String(localized: "Search", comment: "Apex pairing button that looks for the pump"))
+                        .frame(maxWidth: .infinity)
                 }
-                if model.busy {
-                    progressRow
-                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(!model.canSearch)
             }
         }
     }
@@ -311,7 +370,13 @@ struct ApexOnboardingView: View {
     private var setupScreen: some View {
         Form {
             if !model.insulinTypes.isEmpty {
-                Section(header: Text(String(localized: "Insulin", comment: "Apex setup section header for the insulin type"))) {
+                Section(
+                    header: Label(String(localized: "Insulin you are using", comment: "Apex setup section header for the insulin type"), systemImage: "1.circle.fill"),
+                    footer: Text(String(
+                        localized: "Be carefull, you are cannot change it after setup is complete",
+                        comment: "Apex setup footer explaining the insulin type cannot be changed"
+                    ))
+                ) {
                     Picker(
                         String(localized: "Insulin type", comment: "Apex setup insulin type picker label"),
                         selection: $model.insulin
@@ -324,7 +389,7 @@ struct ApexOnboardingView: View {
                 }
             }
             Section(
-                header: Text(String(localized: "Heartbeat", comment: "Apex setup section header for the heartbeat period")),
+                header: Label(String(localized: "Driver's heartbeat", comment: "Apex setup section header for the heartbeat period"), systemImage: "2.circle.fill"),
                 footer: Text(String(
                     localized: "The pump tells the driver it is there once a period. A short period keeps the app's data fresh and uses more of the pump's battery.",
                     comment: "Apex setup footer explaining the heartbeat period trade-off"
@@ -341,32 +406,39 @@ struct ApexOnboardingView: View {
                 }
                 .disabled(model.busy)
             }
-            Section(footer: Text(setupWarning)) {
+            Section {
+            } footer: {
+                Text(setupWarning)
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            primaryCTA {
+                if model.busy {
+                    progressRow
+                }
                 Button {
                     askSetPump = true
                 } label: {
                     Text(String(localized: "Set pump", comment: "Apex setup button that writes the pump's baseline and completes onboarding"))
                         .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .disabled(!model.canSetPump)
                 .alert(
                     String(localized: "Set up the pump for the app?", comment: "Apex setup confirmation title before writing the pump's baseline"),
                     isPresented: $askSetPump
                 ) {
                     Button(String(localized: "Set up", comment: "Apex setup confirmation button that writes the pump's baseline")) {
-                        model.setPump()
+                        withAnimation { model.setPump() }
                     }
                     Button(String(localized: "Cancel", comment: "Apex setup confirmation alert cancel button"), role: .cancel) {}
                 } message: {
                     Text(setupWarning)
                 }
-                if model.busy {
-                    progressRow
-                }
             }
         }
-        .navigationTitle(String(localized: "Set up the pump", comment: "Apex setup screen title"))
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(String(localized: "Setup", comment: "Apex setup screen title"))
         // The recovered start has no pairing inputs to go back to, and while Set pump runs the
         // write owns the screen: no Back there either.
         .navigationBarBackButtonHidden(model.recovered || model.busy)
@@ -421,9 +493,12 @@ struct ApexOnboardingView: View {
             ProgressView()
                 .controlSize(.small)
                 .accessibilityHidden(true)
-            Text(model.message)
+            Text(model.message.isEmpty
+                ? String(localized: "Working…", comment: "Apex onboarding progress fallback when the model has no message")
+                : model.message)
         }
         .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func hintText(_ hint: String) -> some View {
