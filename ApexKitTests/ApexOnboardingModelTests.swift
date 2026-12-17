@@ -109,7 +109,7 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertFalse(model.canSearch)                    // searching: not idle
         XCTAssertEqual(
             model.message,
-            "Looking for APEX12345678. Keep the pump near the phone and wake its screen."
+            "Looking for APEX12345678..."
         )
 
         model.foundForTesting(address: "ADDR-1")
@@ -880,7 +880,7 @@ final class ApexOnboardingModelTests: XCTestCase {
         let model = makeModel()
         model.continueToPairing()
 
-        XCTAssertEqual(model.serialHint, "Enter the 8-digit serial number.")  // inline under the field
+        XCTAssertEqual(model.serialHint, "Enter the 8-digit serial number.")  // the pairing status section
         XCTAssertEqual(model.findHint, "Enter the 8-digit serial number.")
         XCTAssertFalse(model.canSearch)
         XCTAssertFalse(model.canConnect)

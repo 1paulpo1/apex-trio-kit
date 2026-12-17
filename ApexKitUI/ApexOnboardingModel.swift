@@ -162,16 +162,16 @@ final class ApexOnboardingModel: ObservableObject {
         !(step == .setup && busy)
     }
 
-    /// Why the serial field's search is still disabled: shown inline under the field, nil once
-    /// the serial is complete.
+    /// Why Search is still disabled while the serial is incomplete; the pairing screen shows it
+    /// in its status section.
     var serialHint: String? {
         if serialComplete { return nil }
         return String(localized: "Enter the 8-digit serial number.", comment: "Apex pairing hint when the serial number is incomplete")
     }
 
-    /// Why Search or Connect is still disabled, in the same order and wording as today: the serial
-    /// first, then, once the pump was found, the password and its no-password acknowledgement; nil
-    /// when the next action can run, and while busy, when the progress label speaks instead.
+    /// Why Search or Connect is still disabled: the serial first, then, once the pump was found,
+    /// the password and its no-password acknowledgement; nil when the next action can run, and
+    /// while busy, when the progress label speaks instead.
     var findHint: String? {
         if busy { return nil }
         if let serialHint { return serialHint }
@@ -253,7 +253,7 @@ final class ApexOnboardingModel: ObservableObject {
         busy = true
         search = .searching
         message = String(
-            localized: "Looking for \(name). Keep the pump near the phone and wake its screen.",
+            localized: "Looking for \(name)...",
             comment: "Apex pairing message while looking for the pump"
         )
         searchAttempt += 1
@@ -304,6 +304,13 @@ final class ApexOnboardingModel: ObservableObject {
     /// the scanner callback and the scheduled timeout take.
     func foundForTesting(address: String) { searchFound(address: address) }
     func searchTimedOutForTesting() { searchTimedOut() }
+
+    /// Preview entry point: show the found state with no search behind it, so the previews can
+    /// show the password screen. Previews have no scanner and must not wait out a search.
+    func foundForPreview(address: String) {
+        search = .found(address)
+        busy = false
+    }
     #endif
 
     /// Connect to the found pump, which accepts anyone who names its serial: the password is what

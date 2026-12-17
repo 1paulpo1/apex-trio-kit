@@ -116,8 +116,8 @@ struct ApexOnboardingView: View {
         UINotificationFeedbackGenerator().notificationOccurred(.error)
     }
 
-    /// The one primary action of a screen, pinned to the bottom edge so every step offers its
-    /// next action in the same place, above the keyboard's accessory area.
+    /// The one primary action of a screen, shown in the floating bottom bar so every step offers
+    /// its next action in the same place, above the keyboard's accessory area.
     private func primaryCTA<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 8) {
             content()
@@ -126,7 +126,6 @@ struct ApexOnboardingView: View {
         .padding(.top, 10)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
-        .background(.bar)
     }
 
     // MARK: Introduction
@@ -163,7 +162,7 @@ struct ApexOnboardingView: View {
         }
         .navigationTitle(String(localized: "Welcome!", comment: "Apex onboarding welcome navigation title"))
         .toolbar { cancelToolbar }
-        .safeAreaInset(edge: .bottom) {
+        .floatingSafeAreaBar {
             primaryCTA {
                 Button {
                     withAnimation { model.continueToPairing() }
@@ -178,17 +177,19 @@ struct ApexOnboardingView: View {
     }
 
     // MARK: Pairing
-    
+
     @FocusState private var focus: Field?
     private enum Field { case serial, password }
+
+    /// Whether the pairing screen's status section has something to say: the progress label
+    /// while an action runs, or the hint that explains why the primary action is disabled.
+    private var showsPairingStatus: Bool {
+        model.busy || model.findHint != nil
+    }
+
     private var pairingScreen: some View {
         Form {
-            Section(
-                footer: Text(String(
-                    localized: "The serial number (S/N) and Bluetooth password (B/P) are shown on the pump's status screen, like in this example.",
-                    comment: "Apex pairing guidance pointing at the example status screen showing the serial and password"
-                ))
-            ) {
+            Section {
                 if let image = UIImage(named: "apex-pump-status", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil) {
                     HStack {
                         Spacer()
@@ -209,16 +210,10 @@ struct ApexOnboardingView: View {
             
             Section(
                 header: Text(String(localized: "Connect you pump", comment: "Apex pairing section header for the pump serial")),
-                footer: VStack(alignment: .leading, spacing: 4) {
-                    Text(String(
-                        localized: "The serial number is printed on the pump: eight digits. The app looks for the pump that advertises it. Keep the pump near the phone and wake its screen while the app looks for it.",
-                        comment: "Apex pairing guidance on the serial number and on keeping the pump near the phone while searching"
-                    ))
-                    if let hint = model.serialHint {
-                        Text(hint)
-                            .font(.footnote)
-                    }
-                }
+                footer: Text(String(
+                    localized: "The serial number (S/N) and Bluetooth password (B/P) are shown on the pump's status screen, like in this example.",
+                    comment: "Apex pairing guidance pointing at the example status screen showing the serial and password"
+                ))
             ) {
                 TextField(
                     String(localized: "Serial number", comment: "Apex pairing serial number field label"),
@@ -233,18 +228,33 @@ struct ApexOnboardingView: View {
                         Text(model.foundPumpName ?? "")
                             .monospacedDigit()
                     }
-                    hintText(address)
+                    secondaryCaption(address)
                     Button(String(localized: "Search again", comment: "Apex pairing button that clears the found pump so another serial can be tried")) {
                         model.searchAgain()
                     }
                     .disabled(model.busy)
                 }
             }
-            if case .found = model.search {
+
+            if showsPairingStatus {
+                Section {
+                    if model.busy {
+                        progressRow
+                    } else if let hint = model.findHint {
+                        secondaryCaption(hint)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if model.foundAddress != nil {
                 passwordSection
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .animation(.easeInOut, value: model.foundAddress != nil)
+        .animation(.easeInOut, value: showsPairingStatus)
         .scrollDismissesKeyboard(.interactively)
         // A revealed password is not carried back into the pairing screen from setup.
         .onDisappear { showPassword = false }
@@ -252,7 +262,7 @@ struct ApexOnboardingView: View {
         .toolbar {
             cancelToolbar
         }
-        .safeAreaInset(edge: .bottom) {
+        .floatingSafeAreaBar {
             pairingCTA
         }
         .alert(
@@ -327,21 +337,12 @@ struct ApexOnboardingView: View {
         }
     }
 
-    /// The pairing screen's primary action, pinned to the bottom edge like every other step's:
-    /// Search until the pump is found, Connect afterwards. A password-related hint sits above
-    /// the button as caption text, outside any card; the serial hint lives in the serial
-    /// section's footer.
+    /// The pairing screen's primary action, in the floating bottom bar like every other step's:
+    /// Search until the pump is found, Connect afterwards. The reason the action is still
+    /// disabled sits in the pairing status section above it.
     private var pairingCTA: some View {
         primaryCTA {
-            if model.busy {
-                progressRow
-            } else if let hint = model.findHint, model.serialComplete {
-                Text(hint)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if case .found = model.search {
+            if model.foundAddress != nil {
                 Button {
                     withAnimation { model.connect() }
                 } label: {
@@ -406,12 +407,8 @@ struct ApexOnboardingView: View {
                 }
                 .disabled(model.busy)
             }
-            Section {
-            } footer: {
-                Text(setupWarning)
-            }
         }
-        .safeAreaInset(edge: .bottom) {
+        .floatingSafeAreaBar {
             primaryCTA {
                 if model.busy {
                     progressRow
@@ -501,8 +498,10 @@ struct ApexOnboardingView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func hintText(_ hint: String) -> some View {
-        Text(hint)
+    /// The secondary caption style shared by the pairing hint and the found pump's advertisement
+    /// address.
+    private func secondaryCaption(_ text: String) -> some View {
+        Text(text)
             .font(.footnote)
             .foregroundStyle(.secondary)
     }
@@ -553,6 +552,35 @@ private struct ModalDismissBlocker: UIViewControllerRepresentable {
     }
 }
 
+/// A bottom bar that floats over the scrolling content: the system's own safe area bar on
+/// iOS 26 and later, and a safe area inset with the bar material before it.
+private struct FloatingSafeAreaBarModifier<InsetContent: View>: ViewModifier {
+    let insetContent: () -> InsetContent
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content
+                .safeAreaBar(edge: .bottom) {
+                    insetContent()
+                }
+        } else {
+            content.safeAreaInset(edge: .bottom) {
+                insetContent()
+                    .background(.bar)
+            }
+        }
+    }
+}
+
+private extension View {
+    func floatingSafeAreaBar<InsetContent: View>(
+        @ViewBuilder insetContent: @escaping () -> InsetContent
+    ) -> some View {
+        modifier(FloatingSafeAreaBarModifier(insetContent: insetContent))
+    }
+}
+
 #if DEBUG
 private enum ApexOnboardingPreview {
 
@@ -573,24 +601,19 @@ private enum ApexOnboardingPreview {
         let model = introModel()
         model.continueToPairing()
         model.serial = "12345678"
-        if found { model.foundForTesting(address: "AA:BB:CC:DD:EE:FF") }
+        if found { model.foundForPreview(address: "AA:BB:CC:DD:EE:FF") }
         return model
     }
 
-    static func setupModel(recovered: Bool) -> ApexOnboardingModel {
-        if recovered {
-            var state = ApexManagerState()
-            state.serialNumber = "12345678"
-            state.onboarded = true
-            state.setupPending = true
-            return ApexOnboardingModel(
-                pumpManager: ApexPumpManager(state: state),
-                insulinTypes: insulinTypes, startAtSetup: true, events: emptyEvents()
-            )
-        }
-        let model = pairingModel(found: true)
-        model.password = "987654"
-        return model
+    static func setupModel() -> ApexOnboardingModel {
+        var state = ApexManagerState()
+        state.serialNumber = "12345678"
+        state.onboarded = true
+        state.setupPending = true
+        return ApexOnboardingModel(
+            pumpManager: ApexPumpManager(state: state),
+            insulinTypes: insulinTypes, startAtSetup: true, events: emptyEvents()
+        )
     }
 }
 
@@ -607,6 +630,6 @@ private enum ApexOnboardingPreview {
 }
 
 #Preview("Onboarding setup") {
-    ApexOnboardingView(model: ApexOnboardingPreview.setupModel(recovered: true), cancel: {})
+    ApexOnboardingView(model: ApexOnboardingPreview.setupModel(), cancel: {})
 }
 #endif
