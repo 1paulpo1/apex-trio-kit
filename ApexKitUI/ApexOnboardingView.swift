@@ -89,10 +89,19 @@ struct ApexOnboardingView: View {
     private var introScreen: some View {
         Form {
             Section {
-                Text(String(
-                    localized: "This pairs an Apex TruCare III pump and sets it up for the app.",
-                    comment: "Apex introduction summary of the onboarding flow"
-                ))
+                if let image = UIImage(named: "apex-pump", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil) {
+                    HStack {
+                        Spacer()
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 100)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 8)
+                            .accessibilityHidden(true)
+                        Spacer()
+                    }
+                }
             }
             Section(header: Text(String(localized: "Before you start", comment: "Apex introduction section header for the preparation guidance"))) {
                 ForEach(introLines, id: \.self) { line in
@@ -111,15 +120,36 @@ struct ApexOnboardingView: View {
                 }
             }
         }
-        .navigationTitle(String(localized: "Apex TruCare III", comment: "Apex onboarding navigation title naming the pump"))
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(String(localized: "Welcome!", comment: "Apex onboarding welcome navigation title"))
         .toolbar { cancelToolbar }
     }
 
     // MARK: Pairing
-
+    
+    
     private var pairingScreen: some View {
         Form {
+            Section(
+                footer: Text(String(
+                    localized: "The serial number (S/N) and Bluetooth password (B/P) are shown on the pump's status screen, like in this example.",
+                    comment: "Apex pairing guidance pointing at the example status screen showing the serial and password"
+                ))
+            ) {
+                if let image = UIImage(named: "apex-pump-status", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil) {
+                    HStack {
+                        Spacer()
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 170)
+                            .accessibilityLabel(String(
+                                localized: "Example pump status screen showing S/N 12345678 and B/P 987654.",
+                                comment: "Apex pairing accessibility label for the example status screen image"
+                            ))
+                        Spacer()
+                    }
+                }
+            }
             Section(
                 header: Text(String(localized: "Pump", comment: "Apex pairing section header for the pump serial")),
                 footer: Text(String(
@@ -313,7 +343,7 @@ struct ApexOnboardingView: View {
 
     @ToolbarContentBuilder
     private var cancelToolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
+        ToolbarItem(placement: .confirmationAction) {
             Button(String(localized: "Cancel", comment: "Apex onboarding toolbar cancel button")) {
                 askCancel = true
             }
@@ -336,3 +366,61 @@ struct ApexOnboardingView: View {
             .foregroundStyle(.secondary)
     }
 }
+
+#if DEBUG
+private enum ApexOnboardingPreview {
+
+    static var insulinTypes: [InsulinType] { [.novolog, .humalog] }
+
+    static func emptyEvents() -> ApexOnboardingModel.Events {
+        ApexOnboardingModel.Events(didCreate: { _ in }, didFinish: { _ in }, didCancel: { _ in })
+    }
+
+    static func introModel() -> ApexOnboardingModel {
+        ApexOnboardingModel(
+            pumpManager: ApexPumpManager(state: ApexManagerState()),
+            insulinTypes: insulinTypes, startAtSetup: false, events: emptyEvents()
+        )
+    }
+
+    static func pairingModel(found: Bool) -> ApexOnboardingModel {
+        let model = introModel()
+        model.continueToPairing()
+        model.serial = "12345678"
+        if found { model.foundForTesting(address: "AA:BB:CC:DD:EE:FF") }
+        return model
+    }
+
+    static func setupModel(recovered: Bool) -> ApexOnboardingModel {
+        if recovered {
+            var state = ApexManagerState()
+            state.serialNumber = "12345678"
+            state.onboarded = true
+            state.setupPending = true
+            return ApexOnboardingModel(
+                pumpManager: ApexPumpManager(state: state),
+                insulinTypes: insulinTypes, startAtSetup: true, events: emptyEvents()
+            )
+        }
+        let model = pairingModel(found: true)
+        model.password = "987654"
+        return model
+    }
+}
+
+#Preview("Onboarding intro") {
+    ApexOnboardingView(model: ApexOnboardingPreview.introModel(), cancel: {})
+}
+
+#Preview("Onboarding pairing search") {
+    ApexOnboardingView(model: ApexOnboardingPreview.pairingModel(found: false), cancel: {})
+}
+
+#Preview("Onboarding pairing password") {
+    ApexOnboardingView(model: ApexOnboardingPreview.pairingModel(found: true), cancel: {})
+}
+
+#Preview("Onboarding setup") {
+    ApexOnboardingView(model: ApexOnboardingPreview.setupModel(recovered: true), cancel: {})
+}
+#endif
