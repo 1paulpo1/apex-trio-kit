@@ -661,6 +661,57 @@ final class ApexOnboardingModelTests: XCTestCase {
 
     // MARK: Serial edits
 
+    func testSerialKeepsOnlyDigitsAndStopsAtEight() {
+        let model = makeModel()
+        model.continueToPairing()
+
+        model.serial = " 12-34ab56 7890"
+        XCTAssertEqual(model.serial, "12345678")
+        XCTAssertTrue(model.serialComplete)
+        XCTAssertNil(model.serialHint)
+
+        model.serial = "abc"
+        XCTAssertEqual(model.serial, "")
+        XCTAssertFalse(model.serialComplete)
+        XCTAssertEqual(model.serialHint, "Enter the 8-digit serial number.")
+        XCTAssertFalse(model.canSearch)
+    }
+
+    func testSearchAgainResetsTheFoundPumpSoAnotherSerialCanBeTried() {
+        let model = makeModel()
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+        model.foundForTesting(address: "ADDR")
+        model.password = "654321"
+        XCTAssertEqual(model.foundAddress, "ADDR")
+        XCTAssertEqual(model.foundPumpName, "APEX12345678")
+        XCTAssertTrue(model.canConnect)
+
+        model.searchAgain()
+
+        XCTAssertEqual(model.search, .idle)
+        XCTAssertNil(model.foundAddress)
+        XCTAssertNil(model.foundPumpName)
+        XCTAssertEqual(model.password, "")                  // the old pump's password goes with it
+        XCTAssertFalse(model.acknowledgeNoPassword)
+        XCTAssertEqual(model.step, .pairing)
+        XCTAssertTrue(model.canSearch)                      // a different serial can be searched
+        XCTAssertFalse(model.canConnect)
+    }
+
+    func testSearchAgainDoesNothingWhileBusy() {
+        let model = makeModel()
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+
+        model.searchAgain()
+
+        XCTAssertEqual(model.search, .searching)            // the running scan is left alone
+        XCTAssertTrue(model.busy)
+    }
+
     func testChangingTheSerialWhileSearchingInvalidatesTheScan() {
         let model = makeModel()
         model.continueToPairing()
@@ -720,9 +771,9 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertEqual(highlight?.state, .critical)
     }
 
-    // MARK: Ported from ApexPairingModelTests
+    // MARK: No-password toggle
 
-    func testConnectRequiresAnExplicitNoPasswordAcknowledgement() {
+    func testNoPasswordToggleSetsTheSentinelAndGatesConnect() {
         let model = makeModel()
         model.continueToPairing()
         model.serial = "12345678"
@@ -731,20 +782,73 @@ final class ApexOnboardingModelTests: XCTestCase {
 
         XCTAssertFalse(model.canConnect)               // empty password: no silent default
 
-        model.password = "000000"
-        XCTAssertFalse(model.canConnect)               // not acknowledged yet
-
-        model.acknowledgeNoPassword = true
+        model.setNoPassword(true)                      // the toggle on: sentinel password, acknowledged
+        XCTAssertTrue(model.acknowledgeNoPassword)
+        XCTAssertEqual(model.password, ApexBtPassword.none)
         XCTAssertTrue(model.canConnect)
 
-        model.password = "654321"                      // changing away from 000000 resets the acknowledgement
+        model.setNoPassword(false)                     // the toggle off: field cleared for a real password
         XCTAssertFalse(model.acknowledgeNoPassword)
-        XCTAssertTrue(model.canConnect)                // a real password needs no acknowledgement
+        XCTAssertEqual(model.password, "")
+        XCTAssertFalse(model.canConnect)
 
-        model.password = "000000"                      // and coming back does not restore it
+        model.password = "654321"                      // a real password needs no toggle
+        XCTAssertTrue(model.canConnect)
+        XCTAssertFalse(model.acknowledgeNoPassword)
+
+        model.setNoPassword(true)
+        model.password = "123456"                      // editing manually turns the toggle off
+        XCTAssertFalse(model.acknowledgeNoPassword)
+        XCTAssertTrue(model.canConnect)
+
+        model.password = ApexBtPassword.none           // the sentinel typed by hand is not acknowledged
         XCTAssertFalse(model.acknowledgeNoPassword)
         XCTAssertFalse(model.canConnect)
     }
+
+    // MARK: Cancel enablement
+
+    func testCancelStaysAvailableWhileSearchingAndConnecting() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        manager.driver.pairHook = { _ in }             // the pair hangs: Busy for the whole attempt
+        defer { manager.driver.pairHook = nil }
+        let model = makeModel(manager: manager)
+        model.continueToPairing()
+        XCTAssertTrue(model.canCancel)
+
+        model.serial = "12345678"
+        model.searchForPump()
+        XCTAssertTrue(model.busy)
+        XCTAssertTrue(model.canCancel)                 // a 30 s scan never traps the user
+
+        model.foundForTesting(address: "ADDR")
+        model.password = "654321"
+        model.connect()
+        waitForMainQueueDrain(times: 1)
+        XCTAssertTrue(model.busy)
+        XCTAssertTrue(model.canCancel)                 // cancel rolls the pair back safely
+    }
+
+    func testCancelIsDisabledOnlyWhileSetPumpRuns() {
+        let manager = setupPendingManager()
+        let model = makeModel(manager: manager, insulinTypes: [.humalog], startAtSetup: true)
+        var outcome: ((ApexPumpSetup.Outcome) -> Void)?
+        model.setupForApp = { completion in outcome = completion }
+        model.insulin = .humalog
+        XCTAssertTrue(model.canCancel)                 // idle on setup: nothing in flight
+
+        model.setPump()
+        waitForMainQueueDrain(times: 1)
+        XCTAssertTrue(model.busy)
+        XCTAssertFalse(model.canCancel)                // the write owns the pump while it runs
+
+        outcome?(ApexPumpSetup.Outcome(failure: nil, enacted: true))
+        waitForMainQueueDrain()
+        XCTAssertFalse(model.busy)
+        XCTAssertTrue(model.canCancel)                 // back once the write is done
+    }
+
+    // MARK: Ported from ApexPairingModelTests
 
     func testAnnouncesMessageTransitionsOnce() {
         let model = makeModel()
@@ -776,11 +880,13 @@ final class ApexOnboardingModelTests: XCTestCase {
         let model = makeModel()
         model.continueToPairing()
 
-        XCTAssertEqual(model.findHint, "Enter the serial number.")         // serial missing
+        XCTAssertEqual(model.serialHint, "Enter the 8-digit serial number.")  // inline under the field
+        XCTAssertEqual(model.findHint, "Enter the 8-digit serial number.")
         XCTAssertFalse(model.canSearch)
         XCTAssertFalse(model.canConnect)
 
         model.serial = "12345678"
+        XCTAssertNil(model.serialHint)
         XCTAssertNil(model.findHint)                                        // search can run
         XCTAssertTrue(model.canSearch)
 
@@ -797,14 +903,15 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertFalse(model.canConnect)
 
         model.password = "000000"
-        XCTAssertEqual(model.findHint, "Confirm this pump has no Bluetooth password.")  // acknowledgement needed
+        XCTAssertEqual(model.findHint, "Confirm this pump has no Bluetooth password.")  // sentinel not acknowledged
         XCTAssertFalse(model.canConnect)
 
-        model.acknowledgeNoPassword = true
+        model.setNoPassword(true)
         XCTAssertNil(model.findHint)
         XCTAssertTrue(model.canConnect)
 
-        model.password = "654321"                                           // a real password needs no acknowledgement
+        model.setNoPassword(false)
+        model.password = "654321"                                           // a real password needs no toggle
         XCTAssertNil(model.findHint)
         XCTAssertTrue(model.canConnect)
     }

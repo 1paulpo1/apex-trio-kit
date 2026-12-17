@@ -32,11 +32,19 @@ final class ApexOnboardingModel: ObservableObject {
 
     @Published private(set) var step: Step
     @Published var serial = "" {
-        // The found address, and the scan looking for the serial that was searched for, belong to
-        // that serial: editing it makes both stale, so the flow returns to idle instead of
-        // connecting to, or settling on, the pump the old serial named. A same-value commit is not
-        // an edit.
+        // A serial number is eight digits: anything else typed or pasted is dropped and the rest
+        // kept up to eight, so the field cannot hold a value Search would refuse. The sanitized
+        // assignment re-enters this observer and does the invalidation below.
         didSet {
+            let digits = String(serial.filter { $0 >= "0" && $0 <= "9" }.prefix(ApexFrame.serialLength))
+            if serial != digits {
+                serial = digits
+                return
+            }
+            // The found address, and the scan looking for the serial that was searched for,
+            // belong to that serial: editing it makes both stale, so the flow returns to idle
+            // instead of connecting to, or settling on, the pump the old serial named. A
+            // same-value commit is not an edit.
             guard serial != oldValue else { return }
             switch search {
             case .found:
@@ -58,7 +66,7 @@ final class ApexOnboardingModel: ObservableObject {
             if password != ApexBtPassword.none { acknowledgeNoPassword = false }
         }
     }
-    @Published var acknowledgeNoPassword = false
+    @Published private(set) var acknowledgeNoPassword = false
     @Published var insulin: InsulinType?
     @Published var heartbeat: Int
     @Published private(set) var search: Search
@@ -122,6 +130,17 @@ final class ApexOnboardingModel: ObservableObject {
     var serialComplete: Bool { ApexFrame.isValidSerial(serial) }
     var passwordComplete: Bool { ApexBtPassword.isValid(password) }
 
+    /// The address of the found pump, nil until the search finds it and again after `searchAgain`.
+    var foundAddress: String? {
+        if case let .found(address) = search { return address }
+        return nil
+    }
+
+    /// The pump the search found, as it advertises itself: the serial behind the `APEX` prefix.
+    var foundPumpName: String? {
+        foundAddress == nil ? nil : ApexFrame.identityPrefix + serial
+    }
+
     var canSearch: Bool {
         search == .idle && serialComplete && !busy
     }
@@ -135,14 +154,27 @@ final class ApexOnboardingModel: ObservableObject {
         (insulinTypes.isEmpty || insulin != nil) && heartbeat > 0 && !busy
     }
 
+    /// Whether Cancel may run now. A Set pump write owns the pump while it runs: cancelling then
+    /// would forget a pump still being reconfigured, so Cancel waits for the write to settle. A
+    /// search or a pair in flight is safe to cancel — their generations roll the attempt back —
+    /// and a 30 s scan must never trap the user.
+    var canCancel: Bool {
+        !(step == .setup && busy)
+    }
+
+    /// Why the serial field's search is still disabled: shown inline under the field, nil once
+    /// the serial is complete.
+    var serialHint: String? {
+        if serialComplete { return nil }
+        return String(localized: "Enter the 8-digit serial number.", comment: "Apex pairing hint when the serial number is incomplete")
+    }
+
     /// Why Search or Connect is still disabled, in the same order and wording as today: the serial
     /// first, then, once the pump was found, the password and its no-password acknowledgement; nil
     /// when the next action can run, and while busy, when the progress label speaks instead.
     var findHint: String? {
         if busy { return nil }
-        if !serialComplete {
-            return String(localized: "Enter the serial number.", comment: "Apex pairing hint when the serial number is missing")
-        }
+        if let serialHint { return serialHint }
         if case .found = search {
             if !passwordComplete {
                 return String(localized: "Enter the Bluetooth password.", comment: "Apex pairing hint when the Bluetooth password is missing")
@@ -157,6 +189,34 @@ final class ApexOnboardingModel: ObservableObject {
     func continueToPairing() {
         guard step == .intro else { return }
         step = .pairing
+    }
+
+    /// The no-password toggle: turning it on sets the sentinel a pump without a password expects
+    /// and marks it acknowledged, while the view disables the field so the sentinel stays what it
+    /// is; turning it off clears the password so a real one can be typed. Editing the password by
+    /// hand turns the toggle off, see `password`'s observer.
+    func setNoPassword(_ noPassword: Bool) {
+        if noPassword {
+            acknowledgeNoPassword = true
+            password = ApexBtPassword.none
+        } else {
+            acknowledgeNoPassword = false
+            password = ""
+        }
+    }
+
+    /// Clear a found pump so another serial can be tried: the found address and the password
+    /// typed for it go, and the serial field becomes editable again. Refused while a search or a
+    /// pair is in flight, which owns the screen.
+    func searchAgain() {
+        guard step == .pairing, !busy else { return }
+        searchAttempt += 1
+        scanner.stop()
+        search = .idle
+        password = ""
+        acknowledgeNoPassword = false
+        pairingError = nil
+        message = ""
     }
 
     /// Go back one step: pairing returns to the introduction and abandons the attempt in flight;

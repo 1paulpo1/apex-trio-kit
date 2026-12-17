@@ -17,6 +17,7 @@ struct ApexOnboardingView: View {
 
     @State private var askCancel = false
     @State private var askSetPump = false
+    @State private var showPassword = false
 
     /// The screens the stack pushes over the introduction, which is its root.
     private enum Screen: Hashable {
@@ -30,18 +31,22 @@ struct ApexOnboardingView: View {
     ]
 
     /// The stack's path, derived from the model's step: it is the one state machine, so a forward
-    /// transition pushes and a back pop asks the model to move one step back.
+    /// transition pushes and a back pop asks the model to move one step back. The recovered start
+    /// has no pairing inputs to go back to, so setup is the root with no pairing screen under it.
     private var path: Binding<[Screen]> {
         Binding(
             get: {
                 switch model.step {
                 case .intro: return []
                 case .pairing: return [.pairing]
-                case .setup: return [.pairing, .setup]
+                case .setup: return model.recovered ? [.setup] : [.pairing, .setup]
                 }
             },
             set: { newPath in
-                // Only pops arrive here; forward pushes follow the model's step.
+                // Only pops arrive here; forward pushes follow the model's step. On the recovered
+                // start setup is the root: a pop attempt never moves the step, and the binding's
+                // value puts setup straight back.
+                guard !(model.step == .setup && model.recovered) else { return }
                 switch (model.step, newPath.last) {
                 case (.setup, .pairing):
                     model.back()
@@ -81,6 +86,12 @@ struct ApexOnboardingView: View {
                 comment: "Apex onboarding alert message explaining that cancelling rolls everything back"
             ))
         }
+        // A swipe that closes the sheet skips `cancel()`, so a paired pump would stay behind,
+        // pending setup: the hosted sheet may only close through Cancel (which rolls back) or
+        // Set pump. The UIKit half reaches the modal the coordinator is presented in; the SwiftUI
+        // modifier covers a host that puts this view in a SwiftUI sheet.
+        .interactiveDismissDisabled()
+        .background(ModalDismissBlocker())
         .onDisappear { model.stop() }
     }
 
@@ -95,7 +106,7 @@ struct ApexOnboardingView: View {
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFit()
-                            .frame(height: 100)
+                            .frame(height: 140)
                             .padding(.horizontal, 20)
                             .padding(.vertical, 8)
                             .accessibilityHidden(true)
@@ -126,7 +137,8 @@ struct ApexOnboardingView: View {
 
     // MARK: Pairing
     
-    
+    @FocusState private var focus: Field?
+    private enum Field { case serial, password }
     private var pairingScreen: some View {
         Form {
             Section(
@@ -146,6 +158,7 @@ struct ApexOnboardingView: View {
                                 localized: "Example pump status screen showing S/N 12345678 and B/P 987654.",
                                 comment: "Apex pairing accessibility label for the example status screen image"
                             ))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
                         Spacer()
                     }
                 }
@@ -162,8 +175,23 @@ struct ApexOnboardingView: View {
                     text: $model.serial
                 )
                 .keyboardType(.numberPad)
-                .disabled(model.busy)
+                .focused($focus, equals: .serial)
+                .disabled(model.busy || model.foundAddress != nil)
                 .privacySensitive()
+                if let hint = model.serialHint {
+                    hintText(hint)
+                }
+                if let address = model.foundAddress {
+                    LabeledContent(String(localized: "Found pump", comment: "Apex pairing row label naming the pump the search found")) {
+                        Text(model.foundPumpName ?? "")
+                            .monospacedDigit()
+                    }
+                    hintText(address)
+                    Button(String(localized: "Search again", comment: "Apex pairing button that clears the found pump so another serial can be tried")) {
+                        model.searchAgain()
+                    }
+                    .disabled(model.busy)
+                }
             }
             if case .found = model.search {
                 passwordSection
@@ -171,9 +199,14 @@ struct ApexOnboardingView: View {
                 searchSection
             }
         }
+        .scrollDismissesKeyboard(.interactively)
+        // A revealed password is not carried back into the pairing screen from setup.
+        .onDisappear { showPassword = false }
         .navigationTitle(String(localized: "Pair the pump", comment: "Apex pairing screen title"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { cancelToolbar }
+        .toolbar {
+            cancelToolbar
+        }
         .alert(
             String(localized: "Could not pair the pump", comment: "Apex pairing alert title when the search or connection failed"),
             isPresented: Binding(
@@ -198,9 +231,6 @@ struct ApexOnboardingView: View {
                 model.searchForPump()
             }
             .disabled(!model.canSearch)
-            if let hint = model.findHint, !model.busy {
-                hintText(hint)
-            }
             if model.busy {
                 progressRow
             }
@@ -212,26 +242,53 @@ struct ApexOnboardingView: View {
             Section(
                 header: Text(String(localized: "Bluetooth password", comment: "Apex pairing section header for the Bluetooth password")),
                 footer: Text(String(
-                    localized: "If the pump has a Bluetooth password, type it. If it has none, type 000000 and tick 'no password' below.",
+                    localized: "If the pump has a Bluetooth password, type it. If it has none, turn on 'This pump has no Bluetooth password' below.",
                     comment: "Apex pairing guidance on the Bluetooth password"
                 ))
             ) {
-                SecureField(
-                    String(localized: "Bluetooth password", comment: "Apex pairing Bluetooth password field label"),
-                    text: $model.password
+                HStack {
+                    Group {
+                        if showPassword {
+                            TextField(
+                                String(localized: "Bluetooth password", comment: "Apex pairing Bluetooth password field label"),
+                                text: $model.password
+                            )
+                            .focused($focus, equals: .password)
+                        } else {
+                            SecureField(
+                                String(localized: "Bluetooth password", comment: "Apex pairing Bluetooth password field label"),
+                                text: $model.password
+                            )
+                            .focused($focus, equals: .password)
+                        }
+                    }
+                    .keyboardType(.numberPad)
+                    .disabled(model.busy || model.acknowledgeNoPassword)
+                    .privacySensitive()
+                    Button {
+                        showPassword.toggle()
+                    } label: {
+                        Image(systemName: showPassword ? "eye.slash" : "eye")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(model.busy || model.acknowledgeNoPassword)
+                    .accessibilityLabel(showPassword
+                        ? String(localized: "Hide Bluetooth password", comment: "Apex pairing button that hides the Bluetooth password")
+                        : String(localized: "Show Bluetooth password", comment: "Apex pairing button that reveals the Bluetooth password"))
+                }
+                Toggle(
+                    String(localized: "This pump has no Bluetooth password", comment: "Apex pairing toggle confirming the pump has no Bluetooth password"),
+                    isOn: Binding(
+                        get: { model.acknowledgeNoPassword },
+                        set: { model.setNoPassword($0) }
+                    )
                 )
-                .keyboardType(.numberPad)
                 .disabled(model.busy)
-                .privacySensitive()
-                if model.password == ApexBtPassword.none {
+                if model.acknowledgeNoPassword {
                     Text(String(
                         localized: "This pump will have no Bluetooth password protection. Anyone nearby who knows the serial can connect.",
                         comment: "Apex pairing warning when the pump has no Bluetooth password"
                     ))
-                    Toggle(
-                        String(localized: "This pump has no Bluetooth password", comment: "Apex pairing toggle confirming the pump has no Bluetooth password"),
-                        isOn: $model.acknowledgeNoPassword
-                    )
                 }
             }
             Section {
@@ -347,6 +404,15 @@ struct ApexOnboardingView: View {
             Button(String(localized: "Cancel", comment: "Apex onboarding toolbar cancel button")) {
                 askCancel = true
             }
+            // While Set pump runs the write owns the pump: cancelling would forget a pump still
+            // being reconfigured. A search or a pair in flight cancels safely.
+            .disabled(!model.canCancel)
+        }
+        ToolbarItemGroup(placement: .keyboard) {
+            Spacer()
+            Button(action: { focus = nil }, label: {
+                Image(systemName: "keyboard.chevron.compact.down")
+            })
         }
     }
 
@@ -364,6 +430,51 @@ struct ApexOnboardingView: View {
         Text(hint)
             .font(.footnote)
             .foregroundStyle(.secondary)
+    }
+}
+
+/// Keeps the modal that hosts onboarding from being swiped away. The coordinator is presented
+/// by the app in a UIKit modal, where SwiftUI's `interactiveDismissDisabled` cannot reach the
+/// presentation controller; this sets `isModalInPresentation` on the top-most controller of the
+/// hosted hierarchy (the sheet's own container) instead, and clears it when the view goes away.
+private struct ModalDismissBlocker: UIViewControllerRepresentable {
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        Controller()
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        (controller as? Controller)?.block()
+    }
+
+    static func dismantleUIViewController(_ controller: UIViewController, coordinator: ()) {
+        (controller as? Controller)?.unblock()
+    }
+
+    final class Controller: UIViewController {
+        private weak var blocked: UIViewController?
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            block()
+        }
+
+        func block() {
+            guard let top = topMost else { return }
+            top.isModalInPresentation = true
+            blocked = top
+        }
+
+        func unblock() {
+            blocked?.isModalInPresentation = false
+            blocked = nil
+        }
+
+        private var topMost: UIViewController? {
+            var top: UIViewController = self
+            while let parent = top.parent { top = parent }
+            return top == self ? nil : top
+        }
     }
 }
 
