@@ -95,6 +95,8 @@ final class ApexOnboardingModelTests: XCTestCase {
 
     func testSearchFoundMovesToPasswordStepAndStopsScanning() {
         let model = makeModel()
+        var announcements: [String] = []
+        model.announce = { announcements.append($0) }
         model.continueToPairing()
 
         XCTAssertFalse(model.canSearch)                     // serial missing
@@ -116,6 +118,9 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertFalse(model.busy)
         XCTAssertEqual(model.step, .pairing)               // the password step, not the setup step
         XCTAssertFalse(model.canConnect)                   // the password is asked only after the find
+        XCTAssertEqual(model.message, "Found. Enter the Bluetooth password.")
+        XCTAssertEqual(announcements.last, "Found. Enter the Bluetooth password.")
+        XCTAssertNil(model.pairingError)                   // an announcement, not an alert
     }
 
     func testSearchTimeoutPublishesNotFoundAndStaysAtPairing() {
@@ -130,6 +135,7 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertFalse(model.busy)
         XCTAssertEqual(model.step, .pairing)
         XCTAssertEqual(model.message, "APEX12345678 was not found nearby.")
+        XCTAssertEqual(model.pairingError, "APEX12345678 was not found nearby.")
         XCTAssertTrue(model.canSearch)                     // a timed-out search can run again
     }
 
@@ -197,6 +203,7 @@ final class ApexOnboardingModelTests: XCTestCase {
 
         XCTAssertEqual(model.step, .pairing)
         XCTAssertEqual(model.message, "The pump refused the password.")
+        XCTAssertEqual(model.pairingError, "The pump refused the password.")
         XCTAssertFalse(manager.settings.state.setupPending)
         XCTAssertFalse(manager.settings.state.onboarded)
     }
@@ -221,6 +228,10 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertEqual(model.search, .found("NEW-ADDR"))
         XCTAssertEqual(
             model.message,
+            "The pump did not answer. Check the serial number and keep the pump near the phone."
+        )
+        XCTAssertEqual(
+            model.pairingError,
             "The pump did not answer. Check the serial number and keep the pump near the phone."
         )
         XCTAssertFalse(manager.settings.state.setupPending)
@@ -370,6 +381,7 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertFalse(manager.settings.state.onboarded)
         XCTAssertFalse(manager.settings.state.setupPending)
         XCTAssertEqual(model.message, "Pairing was cancelled.")
+        XCTAssertNil(model.pairingError)                    // the cancellation is not an alert
         XCTAssertFalse(model.busy)
         XCTAssertEqual(model.step, .pairing)                // no nonsense step change on cancel
     }
@@ -426,6 +438,41 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertFalse(model.busy)
         model.foundForTesting(address: "LATE")
         XCTAssertEqual(model.search, .idle)
+    }
+
+    func testClearPairingErrorDismissesTheAlert() {
+        let model = makeModel()
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+        model.searchTimedOutForTesting()
+        XCTAssertEqual(model.pairingError, "APEX12345678 was not found nearby.")
+
+        model.clearPairingError()
+
+        XCTAssertNil(model.pairingError)
+        XCTAssertEqual(model.step, .pairing)
+        XCTAssertEqual(model.search, .idle)
+    }
+
+    func testCancelBeforeScheduledSetPumpWriteInvokesNothing() {
+        let manager = setupPendingManager()
+        var writes = 0
+        let model = makeModel(manager: manager, startAtSetup: true)
+        model.setupForApp = { completion in
+            writes += 1
+            completion(ApexPumpSetup.Outcome(failure: nil, enacted: true))
+        }
+
+        model.setPump()
+        model.cancel()                                    // before the scheduled write runs
+        waitForMainQueueDrain()
+
+        XCTAssertEqual(writes, 0)                         // the stale write never ran
+        XCTAssertNil(model.setupError)
+        XCTAssertNil(model.pairingError)
+        XCTAssertFalse(manager.settings.state.onboarded)
+        XCTAssertFalse(manager.settings.state.setupPending)
     }
 
     func testClearSetupErrorDismissesTheAlertWithoutRerunningTheWrite() {

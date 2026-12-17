@@ -70,6 +70,7 @@ final class ApexOnboardingModel: ObservableObject {
         }
     }
     @Published private(set) var setupError: String?
+    @Published private(set) var pairingError: String?
 
     let insulinTypes: [InsulinType]
     /// Started at the setup step (the pump was paired and the mandatory setup is still pending):
@@ -95,6 +96,10 @@ final class ApexOnboardingModel: ObservableObject {
     /// Generation of the search attempt: a found or timed-out search, or a stop, invalidates the
     /// attempt still waiting, like the pairing generation.
     private var searchAttempt = 0
+    /// Generation of the Connect attempt: cancel, Back or stop increments it, so the cancellation
+    /// `cancelPairing()` publishes synchronously can still be announced but never sets
+    /// `pairingError`.
+    private var pairAttempt = 0
     /// Generation of the Set pump write: cancel increments it, and a stale outcome is ignored, so
     /// a late success can neither clear `setupPending` nor call the delegates after cancel.
     private var setupWrite = 0
@@ -162,6 +167,7 @@ final class ApexOnboardingModel: ObservableObject {
             break
         case .pairing:
             searchAttempt += 1
+            pairAttempt += 1
             scanner.stop()
             pumpManager.cancelPairing()
             search = .idle
@@ -200,27 +206,34 @@ final class ApexOnboardingModel: ObservableObject {
         }
     }
 
-    /// The search found the pump: the scanner stops and the flow moves to the password step.
+    /// The search found the pump: the scanner stops, the announcement tells the user to enter the
+    /// password, and the flow moves to the password step.
     private func searchFound(address: String) {
         guard busy, search == .searching else { return }
         searchAttempt += 1          // the pending timeout stops mattering
         scanner.stop()
         search = .found(address)
         busy = false
+        message = String(
+            localized: "Found. Enter the Bluetooth password.",
+            comment: "Apex pairing announcement when the pump is found"
+        )
     }
 
-    /// The search ran out of time: the not-found message is published and the flow stays at
-    /// pairing, ready to search again.
+    /// The search ran out of time: the not-found alert is published and the flow stays at pairing,
+    /// ready to search again.
     private func searchTimedOut() {
         guard busy, search == .searching else { return }
         searchAttempt += 1
         scanner.stop()
         search = .idle
         busy = false
-        message = String(
+        let notFound = String(
             localized: "\(searchedName) was not found nearby.",
             comment: "Apex pairing message when the pump was not found"
         )
+        message = notFound
+        pairingError = notFound
     }
 
     #if DEBUG
@@ -241,11 +254,20 @@ final class ApexOnboardingModel: ObservableObject {
         let wanted = serial.trimmingCharacters(in: .whitespacesAndNewlines)
         busy = true
         message = String(localized: "Found. Connecting.", comment: "Apex pairing message when the pump is found and connecting")
+        pairAttempt += 1
+        let this = pairAttempt
         pumpManager.pair(address: address, serial: wanted, password: password, insulin: insulin) { [weak self] failure in
             guard let self else { return }
+            guard pairAttempt == this else {
+                // Cancelled by cancel, Back or stop: the cancellation may be announced, but it is
+                // not an alert for the pairing screen.
+                if let failure { message = failure }
+                return
+            }
             busy = false
             if let failure {
                 message = failure
+                pairingError = failure
             } else {
                 message = String(localized: "Connected.", comment: "Apex pairing message when the pump is connected")
                 events.didCreate(pumpManager)
@@ -271,7 +293,7 @@ final class ApexOnboardingModel: ObservableObject {
         let write: (@escaping (ApexPumpSetup.Outcome) -> Void) -> Void =
             setupForApp ?? { completion in manager.driver.setupForApp(completion: completion) }
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, setupWrite == this else { return }
             write { [weak self] outcome in
                 DispatchQueue.main.async { [weak self] in
                     guard let self, setupWrite == this else { return }
@@ -308,6 +330,11 @@ final class ApexOnboardingModel: ObservableObject {
         setupError = nil
     }
 
+    /// Dismiss the pairing alert, clearing the failure it reports.
+    func clearPairingError() {
+        pairingError = nil
+    }
+
     /// Cancel onboarding, rolling back everything the flow did. Before a pair there is nothing to
     /// forget; once a pair succeeded the pump is forgotten even if Back brought the flow back to
     /// pairing or the introduction, so a cancel never leaves a half-set-up pump behind. The search
@@ -318,6 +345,7 @@ final class ApexOnboardingModel: ObservableObject {
         switch step {
         case .intro, .pairing:
             searchAttempt += 1
+            pairAttempt += 1
             scanner.stop()
             search = .idle
             busy = false
@@ -336,6 +364,7 @@ final class ApexOnboardingModel: ObservableObject {
     /// unlike cancel, the pump is not forgotten.
     func stop() {
         searchAttempt += 1
+        pairAttempt += 1
         setupWrite += 1
         scanner.stop()
         pumpManager.cancelPairing()

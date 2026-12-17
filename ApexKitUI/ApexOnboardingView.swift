@@ -17,34 +17,10 @@ struct ApexOnboardingView: View {
 
     @State private var askCancel = false
     @State private var askSetPump = false
-    @State private var pairingAlert: PairingAlert?
 
     /// The screens the stack pushes over the introduction, which is its root.
     private enum Screen: Hashable {
         case pairing, setup
-    }
-
-    /// A failure the pairing screen reports as an alert: a search that found nothing, or a
-    /// connection that failed. The flow stays on the screen, ready to search or connect again.
-    private enum PairingAlert {
-        case notFound(String)
-        case failed(String)
-
-        var title: String {
-            switch self {
-            case .notFound:
-                return String(localized: "Pump not found", comment: "Apex pairing alert title when the search found no pump")
-            case .failed:
-                return String(localized: "Could not connect", comment: "Apex pairing alert title when connecting to the found pump failed")
-            }
-        }
-
-        var message: String {
-            switch self {
-            case let .notFound(message), let .failed(message):
-                return message
-            }
-        }
     }
 
     private let introLines: [String] = [
@@ -104,17 +80,6 @@ struct ApexOnboardingView: View {
                 localized: "Onboarding will be cancelled and all changes rolled back. A pump that was paired will be forgotten and will keep delivering its current schedule.",
                 comment: "Apex onboarding alert message explaining that cancelling rolls everything back"
             ))
-        }
-        // A message that settles while the flow is on the pairing screen is a failure there: the
-        // search found nothing, or the found pump refused the connection. Progress messages are
-        // busy, and the connection's success moves the step to setup before this runs.
-        .onChange(of: model.message) { _, message in
-            guard model.step == .pairing, !model.busy, !message.isEmpty else { return }
-            switch model.search {
-            case .idle: pairingAlert = .notFound(message)
-            case .found: pairingAlert = .failed(message)
-            case .searching: break
-            }
         }
         .onDisappear { model.stop() }
     }
@@ -179,10 +144,18 @@ struct ApexOnboardingView: View {
         .navigationTitle(String(localized: "Pair the pump", comment: "Apex pairing screen title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { cancelToolbar }
-        .alert(pairingAlert?.title ?? "", isPresented: pairingAlertPresented) {
-            Button(String(localized: "OK", comment: "Apex pairing alert dismiss button"), role: .cancel) { pairingAlert = nil }
+        .alert(
+            String(localized: "Could not pair the pump", comment: "Apex pairing alert title when the search or connection failed"),
+            isPresented: Binding(
+                get: { model.pairingError != nil },
+                set: { if !$0 { model.clearPairingError() } }
+            )
+        ) {
+            Button(String(localized: "OK", comment: "Apex pairing alert dismiss button"), role: .cancel) {
+                model.clearPairingError()
+            }
         } message: {
-            Text(pairingAlert?.message ?? "")
+            Text(model.pairingError ?? "")
         }
     }
 
@@ -307,8 +280,9 @@ struct ApexOnboardingView: View {
         }
         .navigationTitle(String(localized: "Set up the pump", comment: "Apex setup screen title"))
         .navigationBarTitleDisplayMode(.inline)
-        // The recovered start has no pairing inputs to go back to: Set pump and Cancel only.
-        .navigationBarBackButtonHidden(model.recovered)
+        // The recovered start has no pairing inputs to go back to, and while Set pump runs the
+        // write owns the screen: no Back there either.
+        .navigationBarBackButtonHidden(model.recovered || model.busy)
         .toolbar { cancelToolbar }
         .alert(
             String(localized: "The pump was not set up", comment: "Apex setup alert title after a failed Set pump"),
@@ -360,12 +334,5 @@ struct ApexOnboardingView: View {
         Text(hint)
             .font(.footnote)
             .foregroundStyle(.secondary)
-    }
-
-    private var pairingAlertPresented: Binding<Bool> {
-        Binding(
-            get: { pairingAlert != nil },
-            set: { if !$0 { pairingAlert = nil } }
-        )
     }
 }
