@@ -24,10 +24,10 @@ struct ApexOnboardingView: View {
         case pairing, setup
     }
 
-    private let introLines: [String] = [
-        String(localized: "Turn on the pump's Bluetooth and its pairing mode.", comment: "Apex introduction guidance: turn the pump's Bluetooth and pairing mode on"),
-        String(localized: "Keep the pump nearby and its screen awake.", comment: "Apex introduction guidance: keep the pump close with its screen awake"),
-        String(localized: "Keep the pump's serial number and Bluetooth password at hand.", comment: "Apex introduction guidance: have the pump serial and password ready")
+    private let introLines = [
+        String(localized: "Turn on the pump's Bluetooth and its pairing mode.", comment: "Apex introduction guidance: turn the pump's Bluetooth and pairing mode on") : "antenna.radiowaves.left.and.right",
+        String(localized: "Keep the pump nearby and its screen awake.", comment: "Apex introduction guidance: keep the pump close with its screen awake") : "point.3.connected.trianglepath.dotted",
+        String(localized: "Keep the pump's serial number and Bluetooth password at hand.", comment: "Apex introduction guidance: have the pump serial and password ready") : "square.and.pencil"
     ]
 
     /// The stack's path, derived from the model's step: it is the one state machine, so a forward
@@ -130,6 +130,7 @@ struct ApexOnboardingView: View {
 
     // MARK: Introduction
 
+    private var showWarnig: Bool = true
     private var introScreen: some View {
         Form {
             Section {
@@ -147,17 +148,16 @@ struct ApexOnboardingView: View {
             }
             .listRowBackground(Color.clear)
             
-            Section(header: Text(String(localized: "Before you start", comment: "Apex introduction section header for the preparation guidance"))) {
-                ForEach(introLines, id: \.self) { line in
-                    Label(line, systemImage: "checkmark.circle")
+            Section(header: Text(String(localized: "Before you start...", comment: "Apex introduction section header for the preparation guidance"))) {
+                ForEach(Array(introLines), id: \.key) { k, v in
+                    Label(k, systemImage: v)
                 }
-            }
-            Section {
-            } footer: {
-                Text(String(
-                    localized: "This driver is for bench tests only. It is not tested for use on a person.",
-                    comment: "Apex onboarding bench-test disclaimer"
-                ))
+                if showWarnig {
+                    Label(String(
+                        localized: "This driver is for bench tests only. It is not tested for use on a person.",
+                        comment: "Apex onboarding bench-test disclaimer"
+                    ), systemImage: "exclamationmark.triangle")
+                }
             }
         }
         .navigationTitle(String(localized: "Welcome!", comment: "Apex onboarding welcome navigation title"))
@@ -181,22 +181,22 @@ struct ApexOnboardingView: View {
     @FocusState private var focus: Field?
     private enum Field { case serial, password }
 
-    /// Whether the pairing screen's status section has something to say: the progress label
-    /// while an action runs, or the hint that explains why the primary action is disabled.
-    private var showsPairingStatus: Bool {
-        model.busy || model.findHint != nil
-    }
-
     private var pairingScreen: some View {
         Form {
-            Section {
+            Section(
+                header: Label(String(localized: "Find serial and password", comment: "Apex pairing guidance header"), systemImage: "1.circle.fill"),
+                footer: Text(String(
+                    localized: "The serial number (S/N) and Bluetooth password (B/P) are shown on the pump's status screen, like in this example.",
+                    comment: "Apex pairing guidance pointing at the example status screen showing the serial and password"
+                ))
+            ) {
                 if let image = UIImage(named: "apex-pump-status", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil) {
                     HStack {
                         Spacer()
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFit()
-                            .frame(height: 170)
+                            .frame(height: 150)
                             .accessibilityLabel(String(
                                 localized: "Example pump status screen showing S/N 12345678 and B/P 987654.",
                                 comment: "Apex pairing accessibility label for the example status screen image"
@@ -208,53 +208,16 @@ struct ApexOnboardingView: View {
             }
             .listRowBackground(Color.clear)
             
-            Section(
-                header: Text(String(localized: "Connect you pump", comment: "Apex pairing section header for the pump serial")),
-                footer: Text(String(
-                    localized: "The serial number (S/N) and Bluetooth password (B/P) are shown on the pump's status screen, like in this example.",
-                    comment: "Apex pairing guidance pointing at the example status screen showing the serial and password"
-                ))
-            ) {
-                TextField(
-                    String(localized: "Serial number", comment: "Apex pairing serial number field label"),
-                    text: $model.serial
-                )
-                .keyboardType(.numberPad)
-                .focused($focus, equals: .serial)
-                .disabled(model.busy || model.foundAddress != nil)
-                .privacySensitive()
-                if let address = model.foundAddress {
-                    LabeledContent(String(localized: "Found pump", comment: "Apex pairing row label naming the pump the search found")) {
-                        Text(model.foundPumpName ?? "")
-                            .monospacedDigit()
-                    }
-                    secondaryCaption(address)
-                    Button(String(localized: "Search again", comment: "Apex pairing button that clears the found pump so another serial can be tried")) {
-                        model.searchAgain()
-                    }
-                    .disabled(model.busy)
-                }
-            }
-
-            if showsPairingStatus {
-                Section {
-                    if model.busy {
-                        progressRow
-                    } else if let hint = model.findHint {
-                        secondaryCaption(hint)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
-            if model.foundAddress != nil {
+            if model.foundAddress == nil {
+                serialSection
+            } else {
+                foundSection
                 passwordSection
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .animation(.easeInOut, value: model.foundAddress != nil)
-        .animation(.easeInOut, value: showsPairingStatus)
+        .animation(.easeInOut, value: model.findHint != nil)
         .scrollDismissesKeyboard(.interactively)
         // A revealed password is not carried back into the pairing screen from setup.
         .onDisappear { showPassword = false }
@@ -279,16 +242,81 @@ struct ApexOnboardingView: View {
             Text(model.pairingError ?? "")
         }
     }
+    
+    /// The numbered header shared by the serial and found sections: the step keeps its number
+    /// while one replaces the other.
+    private var searchForPumpHeader: some View {
+        Label(String(localized: "Search for pump", comment: "Apex pairing section header for the pump serial"), systemImage: "2.circle.fill")
+    }
 
+    /// The serial field, shown while no pump is found. The footer carries the model's hint while
+    /// Search is still disabled — text that changes, never a row that inserts and shifts the form.
+    private var serialSection: some View {
+        Section {
+            Group {
+                if model.busy {
+                    progressRow
+                        .accessibilityElement(children: .combine)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    TextField(
+                        String(localized: "Serial number", comment: "Apex pairing serial number field label"),
+                        text: $model.serial
+                    )
+                    .keyboardType(.numberPad)
+                    .focused($focus, equals: .serial)
+                    .privacySensitive()
+                }
+            }
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        } header: {
+            searchForPumpHeader
+        } footer: {
+            if let hint = model.serialHint { Text(hint) }
+        }
+    }
+
+    /// The pump the search found, in the serial section's slot: one row with its name and
+    /// advertisement address under a checkmark, and the way back to the serial field.
+    private var foundSection: some View {
+        Section(
+            header: searchForPumpHeader
+        ) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.foundPumpName ?? "")
+                        .monospacedDigit()
+                    secondaryCaption(model.foundAddress ?? "")
+                }
+                Spacer()
+                Button {
+                    model.searchAgain()
+                } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// The Bluetooth password, offered only once a pump was found. The footer is the only status
+    /// surface: the model's hint while Connect is still disabled, the no-password warning once the
+    /// toggle is on — text that swaps, never rows that insert.
     private var passwordSection: some View {
-        Group {
-            Section(
-                header: Text(String(localized: "Bluetooth password", comment: "Apex pairing section header for the Bluetooth password")),
-                footer: Text(String(
-                    localized: "If the pump has a Bluetooth password, type it. If it has none, turn on 'This pump has no Bluetooth password' below.",
-                    comment: "Apex pairing guidance on the Bluetooth password"
-                ))
-            ) {
+        Section(
+            header: Label(String(localized: "Bluetooth password", comment: "Apex pairing section header for the Bluetooth password"), systemImage: "3.circle.fill"),
+            footer: passwordFooter
+        ) {
+            Toggle(
+                String(localized: "No password", comment: "Apex pairing toggle confirming the pump has no Bluetooth password"),
+                isOn: Binding(
+                    get: { model.acknowledgeNoPassword },
+                    set: { model.setNoPassword($0) }
+                )
+            )
+            .disabled(model.busy)
+            
+            if !model.acknowledgeNoPassword {
                 HStack {
                     Group {
                         if showPassword {
@@ -311,7 +339,7 @@ struct ApexOnboardingView: View {
                     Button {
                         showPassword.toggle()
                     } label: {
-                        Image(systemName: showPassword ? "eye.slash" : "eye")
+                        Image(systemName: showPassword ? "eye.slash" : "eye.fill")
                     }
                     .buttonStyle(.borderless)
                     .disabled(model.busy || model.acknowledgeNoPassword)
@@ -319,39 +347,45 @@ struct ApexOnboardingView: View {
                         ? String(localized: "Hide Bluetooth password", comment: "Apex pairing button that hides the Bluetooth password")
                         : String(localized: "Show Bluetooth password", comment: "Apex pairing button that reveals the Bluetooth password"))
                 }
-                Toggle(
-                    String(localized: "This pump has no Bluetooth password", comment: "Apex pairing toggle confirming the pump has no Bluetooth password"),
-                    isOn: Binding(
-                        get: { model.acknowledgeNoPassword },
-                        set: { model.setNoPassword($0) }
-                    )
-                )
-                .disabled(model.busy)
-                if model.acknowledgeNoPassword {
-                    Text(String(
-                        localized: "This pump will have no Bluetooth password protection. Anyone nearby who knows the serial can connect.",
-                        comment: "Apex pairing warning when the pump has no Bluetooth password"
-                    ))
-                }
             }
         }
     }
 
+    /// What the password section's footer says, if anything: the no-password warning once the
+    /// toggle is on, else the model's hint why Connect is still disabled; once the hint has
+    /// nothing to say, everything is in place and the footer stays empty.
+    private var passwordFooter: Text? {
+        if model.acknowledgeNoPassword {
+            return Text(String(
+                localized: "This pump will have no Bluetooth password protection. Anyone nearby who knows the serial can connect.",
+                comment: "Apex pairing warning when the pump has no Bluetooth password"
+            ))
+        }
+        return nil
+    }
+
     /// The pairing screen's primary action, in the floating bottom bar like every other step's:
     /// Search until the pump is found, Connect afterwards. The reason the action is still
-    /// disabled sits in the pairing status section above it.
+    /// disabled sits in the section footers above it.
     private var pairingCTA: some View {
         primaryCTA {
             if model.foundAddress != nil {
                 Button {
                     withAnimation { model.connect() }
                 } label: {
-                    Text(String(localized: "Connect", comment: "Apex pairing button that connects to the found pump"))
-                        .frame(maxWidth: .infinity)
+                    if model.busy {
+                        progressRow
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        Text(String(localized: "Connect", comment: "Apex pairing button that connects to the found pump"))
+                            .frame(maxWidth: .infinity)
+                    }
+                    
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(!model.canConnect)
+
             } else {
                 Button {
                     withAnimation { model.searchForPump() }
@@ -372,9 +406,9 @@ struct ApexOnboardingView: View {
         Form {
             if !model.insulinTypes.isEmpty {
                 Section(
-                    header: Label(String(localized: "Insulin you are using", comment: "Apex setup section header for the insulin type"), systemImage: "1.circle.fill"),
+                    header: Label(String(localized: "Insulin you are using", comment: "Apex setup section header for the insulin type"), systemImage: "4.circle.fill"),
                     footer: Text(String(
-                        localized: "Be carefull, you are cannot change it after setup is complete",
+                        localized: "You cannot change this after setup is complete",
                         comment: "Apex setup footer explaining the insulin type cannot be changed"
                     ))
                 ) {
@@ -390,9 +424,9 @@ struct ApexOnboardingView: View {
                 }
             }
             Section(
-                header: Label(String(localized: "Driver's heartbeat", comment: "Apex setup section header for the heartbeat period"), systemImage: "2.circle.fill"),
+                header: Label(String(localized: "Connection heartbeat", comment: "Apex setup section header for the heartbeat period"), systemImage: "5.circle.fill"),
                 footer: Text(String(
-                    localized: "The pump tells the driver it is there once a period. A short period keeps the app's data fresh and uses more of the pump's battery.",
+                    localized: "The pump sends a heartbeat to the driver at this interval. A shorter period keeps app data fresh but drains the pump battery faster.",
                     comment: "Apex setup footer explaining the heartbeat period trade-off"
                 ))
             ) {
@@ -410,14 +444,17 @@ struct ApexOnboardingView: View {
         }
         .floatingSafeAreaBar {
             primaryCTA {
-                if model.busy {
-                    progressRow
-                }
                 Button {
                     askSetPump = true
                 } label: {
-                    Text(String(localized: "Set pump", comment: "Apex setup button that writes the pump's baseline and completes onboarding"))
-                        .frame(maxWidth: .infinity)
+                    if model.busy {
+                        progressRow
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        Text(String(localized: "Set pump", comment: "Apex setup button that writes the pump's baseline and completes onboarding"))
+                            .frame(maxWidth: .infinity)
+                    }
+                    
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -494,8 +531,6 @@ struct ApexOnboardingView: View {
                 ? String(localized: "Working…", comment: "Apex onboarding progress fallback when the model has no message")
                 : model.message)
         }
-        .accessibilityElement(children: .combine)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The secondary caption style shared by the pairing hint and the found pump's advertisement
