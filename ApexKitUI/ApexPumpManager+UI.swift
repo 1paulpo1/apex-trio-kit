@@ -53,6 +53,9 @@ extension ApexPumpManager: PumpManagerUI {
         if !pump.activeAlarmCodes.isEmpty {
             return PumpStatusHighlight(localizedMessage: String(localized: "Pump alarm", comment: "Apex pump status highlight while a pump alarm is active"), imageName: "exclamationmark.circle.fill", state: .critical)
         }
+        if settings.state.setupPending {
+            return PumpStatusHighlight(localizedMessage: String(localized: "Pump setup incomplete", comment: "Apex pump status highlight while the mandatory onboarding setup step is still pending"), imageName: "exclamationmark.triangle.fill", state: .critical)
+        }
         if pump.unsupported {
             return PumpStatusHighlight(localizedMessage: String(localized: "Pump not supported", comment: "Apex pump status highlight when the pump protocol is not supported"), imageName: "exclamationmark.circle.fill", state: .critical)
         }
@@ -84,7 +87,7 @@ extension ApexPumpManager: PumpManagerUI {
     }
 }
 
-/// The navigation of the Apex screens: the pairing for a new pump, the pump screen for a paired one.
+/// The navigation of the Apex screens: the onboarding for a new pump, the pump screen for a paired one.
 final class ApexUICoordinator: UINavigationController, PumpManagerOnboarding, CompletionNotifying {
 
     weak var pumpManagerOnboardingDelegate: PumpManagerOnboardingDelegate?
@@ -92,16 +95,22 @@ final class ApexUICoordinator: UINavigationController, PumpManagerOnboarding, Co
 
     private let pumpManager: ApexPumpManager
     private let insulinTypes: [InsulinType]
+    /// The app already has the manager: a pump paired in this flow, or the recovered setup step of
+    /// a pump it knows. Only then does a cancel have to tell the app the pump is being removed.
+    private var pumpCreated: Bool
 
     init(pumpManager: ApexPumpManager?, setup: PumpManagerSetupSettings?, insulinTypes: [InsulinType]) {
+        let manager: ApexPumpManager
         if let pumpManager {
-            self.pumpManager = pumpManager
+            manager = pumpManager
         } else {
             var state = ApexManagerState()
             state.maxBolusUnits = setup?.maxBolusUnits ?? 0.0
             state.maxBasalRate = setup?.maxBasalRateUnitsPerHour ?? 0.0
-            self.pumpManager = ApexPumpManager(state: state)
+            manager = ApexPumpManager(state: state)
         }
+        self.pumpManager = manager
+        self.pumpCreated = manager.isOnboarded
         self.insulinTypes = insulinTypes
         super.init(navigationBarClass: UINavigationBar.self, toolbarClass: UIToolbar.self)
     }
@@ -112,17 +121,55 @@ final class ApexUICoordinator: UINavigationController, PumpManagerOnboarding, Co
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        if viewControllers.isEmpty { setViewControllers([pumpManager.isOnboarded ? pumpScreen() : pairingScreen()], animated: false) }
+        guard viewControllers.isEmpty else { return }
+        // Both screens carry their own navigation bar: the pump screen and the onboarding are
+        // SwiftUI NavigationStacks.
+        setNavigationBarHidden(true, animated: false)
+        setViewControllers([startingScreen()], animated: false)
     }
 
-    private func pairingScreen() -> UIViewController {
-        let model = ApexPairingModel(pumpManager, insulinTypes) { [weak self] in
-            guard let self else { return }
-            pumpManagerOnboardingDelegate?.pumpManagerOnboarding(didCreatePumpManager: pumpManager)
-            pumpManagerOnboardingDelegate?.pumpManagerOnboarding(didOnboardPumpManager: pumpManager)
-            completionDelegate?.completionNotifyingDidComplete(self)
+    /// A paired pump with its setup done opens the pump screen; a paired pump still flagged for the
+    /// mandatory setup opens onboarding at the setup step; a new pump starts at the introduction.
+    private func startingScreen() -> UIViewController {
+        if pumpManager.isOnboarded && !pumpManager.settings.state.setupPending {
+            return pumpScreen()
         }
-        let screen = UIHostingController(rootView: ApexPairingView(model: model, cancel: { [weak self] in self?.close() }))
+        return onboardingScreen()
+    }
+
+    private func onboardingScreen() -> UIViewController {
+        let model = ApexOnboardingModel(
+            pumpManager: pumpManager,
+            insulinTypes: insulinTypes,
+            startAtSetup: pumpManager.isOnboarded && pumpManager.settings.state.setupPending,
+            events: ApexOnboardingModel.Events(
+                didCreate: { [weak self] manager in
+                    guard let self else { return }
+                    pumpCreated = true
+                    pumpManagerOnboardingDelegate?.pumpManagerOnboarding(didCreatePumpManager: manager)
+                },
+                didFinish: { [weak self] manager in
+                    guard let self else { return }
+                    pumpManagerOnboardingDelegate?.pumpManagerOnboarding(didOnboardPumpManager: manager)
+                    completionDelegate?.completionNotifyingDidComplete(self)
+                },
+                didCancel: { [weak self] manager in
+                    guard let self else { return }
+                    // Before a pair there is nothing the app holds, so the sheet just closes; a
+                    // pump it knows is announced as gone first.
+                    guard pumpCreated else {
+                        close()
+                        return
+                    }
+                    manager.notifyDelegateOfDeactivation { [weak self] in
+                        DispatchQueue.main.async { self?.close() }
+                    }
+                }
+            )
+        )
+        // The model's cancel runs the rollback and reports it through `didCancel`, which closes
+        // the sheet above.
+        let screen = UIHostingController(rootView: ApexOnboardingView(model: model, cancel: { model.cancel() }))
         screen.title = "Apex TruCare III"
         return screen
     }

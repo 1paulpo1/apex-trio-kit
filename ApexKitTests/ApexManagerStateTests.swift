@@ -205,6 +205,29 @@ final class ApexManagerStateTests: XCTestCase {
         XCTAssertFalse(manager.settings.state.accountOpen)
     }
 
+    func testSetupPendingDefaultsOffAndSurvivesARoundTrip() throws {
+        // A state saved before the flag existed reads it as off.
+        let legacy = try XCTUnwrap(managerState(rawJSON: #"{"serialNumber":"12345678","onboarded":true}"#))
+        XCTAssertFalse(legacy.setupPending)
+
+        // A state written with the flag on reads it back on, so a restart between
+        // pair and Set pump keeps the mandatory setup step pending.
+        var state = ApexManagerState()
+        state.setupPending = true
+        let decoded = try XCTUnwrap(ApexManagerState(rawState: state.rawState))
+        XCTAssertTrue(decoded.setupPending)
+    }
+
+    func testForgetPumpClearsSetupPending() {
+        var state = ApexManagerState()
+        state.setupPending = true
+        let manager = ApexPumpManager(state: state, passwords: ApexMemoryPasswordStore())
+
+        manager.forgetPump()
+
+        XCTAssertFalse(manager.settings.state.setupPending)
+    }
+
     @MainActor
     func testWaitingEventsAreCappedAtTheKeptRows() {
         let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
@@ -291,6 +314,23 @@ final class ApexManagerStateTests: XCTestCase {
         mock = nil
         XCTAssertNil(coordinator.pumpManagerOnboardingDelegate)
         XCTAssertNil(coordinator.completionDelegate)
+    }
+
+    @MainActor
+    func testUICoordinatorLoadsOneScreenForPendingAndFreshManagers() {
+        let fresh = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        let freshCoordinator = ApexUICoordinator(pumpManager: fresh, setup: nil, insulinTypes: [])
+        freshCoordinator.loadViewIfNeeded()
+        XCTAssertEqual(freshCoordinator.viewControllers.count, 1)
+
+        var pendingState = ApexManagerState()
+        pendingState.serialNumber = "12345678"
+        pendingState.onboarded = true
+        pendingState.setupPending = true
+        let pending = ApexPumpManager(state: pendingState, passwords: ApexMemoryPasswordStore())
+        let pendingCoordinator = ApexUICoordinator(pumpManager: pending, setup: nil, insulinTypes: [])
+        pendingCoordinator.loadViewIfNeeded()
+        XCTAssertEqual(pendingCoordinator.viewControllers.count, 1)
     }
 
     func testLogLinesCarryAnISO8601Stamp() throws {

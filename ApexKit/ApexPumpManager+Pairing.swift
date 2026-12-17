@@ -13,6 +13,7 @@ extension ApexPumpManager {
         var insulinType: Int?
         var registeredAtMs: Int
         var onboarded: Bool
+        var setupPending: Bool
         var btPassword: String
         var btPasswordAlternate: String
         var waitingCount: Int
@@ -42,6 +43,7 @@ extension ApexPumpManager {
             insulinType: state.insulinType,
             registeredAtMs: state.pumpRegisteredAtMs,
             onboarded: state.onboarded,
+            setupPending: state.setupPending,
             btPassword: settings.btPassword,
             btPasswordAlternate: settings.btPasswordAlternate,
             waitingCount: waitingEvents.count
@@ -79,7 +81,12 @@ extension ApexPumpManager {
                 self.lock.unlock()
                 if answered {
                     self.store.activatePump(serial)
-                    self.settings.update { $0.onboarded = true }
+                    self.settings.update { state in
+                        state.onboarded = true
+                        // The mandatory setup step is next: a crash between pair and Set pump
+                        // must not lose it, so the flag is persisted with the pairing.
+                        state.setupPending = true
+                    }
                     self.startDriver()
                     done(nil)
                 } else {
@@ -133,6 +140,7 @@ extension ApexPumpManager {
             state.insulinType = snapshot.insulinType
             state.pumpRegisteredAtMs = snapshot.registeredAtMs
             state.onboarded = snapshot.onboarded
+            state.setupPending = snapshot.setupPending
         }
         if settings.btPassword != snapshot.btPassword {
             settings.btPassword = snapshot.btPassword
