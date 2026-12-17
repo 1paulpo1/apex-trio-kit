@@ -374,6 +374,60 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertEqual(model.step, .pairing)                // no nonsense step change on cancel
     }
 
+    func testCancelAfterAPairForgottenByBackForgetsThePump() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        manager.driver.pairHook = { complete in complete(true, false) }
+        defer { manager.driver.pairHook = nil }
+        var finished = 0
+        var cancelled = 0
+        let model = makeModel(manager: manager, events: ApexOnboardingModel.Events(
+            didCreate: { _ in }, didFinish: { _ in finished += 1 }, didCancel: { _ in cancelled += 1 }
+        ))
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+        model.foundForTesting(address: "ADDR")
+        model.password = "654321"
+        model.connect()
+        waitForMainQueueDrain()
+        XCTAssertEqual(model.step, .setup)
+
+        // Back to pairing with the pair already done: nothing is in flight, so only the pump itself
+        // can be rolled back from here.
+        model.back()
+        XCTAssertEqual(model.step, .pairing)
+        XCTAssertTrue(manager.settings.state.onboarded)
+        XCTAssertTrue(manager.settings.state.setupPending)
+
+        model.cancel()
+
+        // Cancel promises a rollback: the paired pump is forgotten and its pending step goes with
+        // it, and nothing is handed to Trio.
+        XCTAssertEqual(cancelled, 1)
+        XCTAssertEqual(finished, 0)
+        XCTAssertFalse(manager.settings.state.onboarded)
+        XCTAssertFalse(manager.settings.state.setupPending)
+        XCTAssertEqual(manager.settings.state.serialNumber, "")
+        XCTAssertEqual(manager.settings.state.pumpAddress, "")
+    }
+
+    func testCancelFromPairingStopsTheScanItself() {
+        let model = makeModel()
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+        XCTAssertEqual(model.search, .searching)
+
+        model.cancel()
+
+        // The cancel invalidates the attempt: the scan and its late find cannot settle after it,
+        // without waiting for the view's teardown.
+        XCTAssertEqual(model.search, .idle)
+        XCTAssertFalse(model.busy)
+        model.foundForTesting(address: "LATE")
+        XCTAssertEqual(model.search, .idle)
+    }
+
     func testClearSetupErrorDismissesTheAlertWithoutRerunningTheWrite() {
         let manager = setupPendingManager()
         var writes = 0
@@ -525,6 +579,37 @@ final class ApexOnboardingModelTests: XCTestCase {
         model.back()
 
         XCTAssertEqual(model.step, .setup)                 // no pairing inputs to go back to
+    }
+
+    func testBackFromSetupIsRefusedWhileSetPumpIsInFlight() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        manager.driver.pairHook = { complete in complete(true, false) }
+        defer { manager.driver.pairHook = nil }
+        let model = makeModel(manager: manager, insulinTypes: [.humalog])
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+        model.foundForTesting(address: "ADDR")
+        model.password = "654321"
+        model.connect()
+        waitForMainQueueDrain()
+        XCTAssertEqual(model.step, .setup)
+        XCTAssertFalse(model.recovered)                    // the in-session path offers Back
+
+        var outcome: ((ApexPumpSetup.Outcome) -> Void)?
+        model.setupForApp = { completion in outcome = completion }
+        model.insulin = .humalog
+        model.setPump()
+        waitForMainQueueDrain(times: 1)         // the write is in flight, its outcome still held
+        XCTAssertTrue(model.busy)
+
+        model.back()
+
+        XCTAssertEqual(model.step, .setup)                 // the write owns the screen while it runs
+        outcome?(ApexPumpSetup.Outcome(failure: nil, enacted: true))
+        waitForMainQueueDrain()
+        XCTAssertFalse(manager.settings.state.setupPending) // the refused Back left the write alone
+        XCTAssertNil(model.setupError)
     }
 
     // MARK: Serial edits

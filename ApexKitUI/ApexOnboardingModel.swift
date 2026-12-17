@@ -154,8 +154,8 @@ final class ApexOnboardingModel: ObservableObject {
 
     /// Go back one step: pairing returns to the introduction and abandons the attempt in flight;
     /// setup returns to the pairing screen with its inputs kept. The recovered start has no pairing
-    /// inputs to return to, so there Back is refused. Going back never rolls the pump back: Cancel
-    /// is what forgets it.
+    /// inputs to return to, so there Back is refused, as it is while Set pump is in flight. Going
+    /// back never rolls the pump back: Cancel is what forgets it.
     func back() {
         switch step {
         case .intro:
@@ -168,7 +168,7 @@ final class ApexOnboardingModel: ObservableObject {
             busy = false
             step = .intro
         case .setup:
-            guard !recovered else { return }
+            guard !recovered, !busy else { return }
             setupError = nil
             step = .pairing
         }
@@ -308,16 +308,21 @@ final class ApexOnboardingModel: ObservableObject {
         setupError = nil
     }
 
-    /// Cancel onboarding, rolling back everything the flow did. From the introduction nothing was
-    /// done yet; from pairing the in-flight attempt is cancelled; from setup the pump is forgotten
-    /// (which clears `setupPending` with it) and the write generation moves on, so a late Set pump
-    /// outcome can neither clear the flag nor call the delegates.
+    /// Cancel onboarding, rolling back everything the flow did. Before a pair there is nothing to
+    /// forget; once a pair succeeded the pump is forgotten even if Back brought the flow back to
+    /// pairing or the introduction, so a cancel never leaves a half-set-up pump behind. The search
+    /// and any pair in flight are invalidated here, not left to the view's teardown; from setup the
+    /// write generation also moves on, so a late Set pump outcome can neither clear the flag nor
+    /// call the delegates.
     func cancel() {
         switch step {
-        case .intro:
-            events.didCancel(pumpManager)
-        case .pairing:
+        case .intro, .pairing:
+            searchAttempt += 1
+            scanner.stop()
+            search = .idle
+            busy = false
             pumpManager.cancelPairing()
+            if pumpManager.isOnboarded { pumpManager.forgetPump() }
             events.didCancel(pumpManager)
         case .setup:
             setupWrite += 1

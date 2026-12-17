@@ -146,7 +146,7 @@ struct ApexOnboardingView: View {
                 }
             }
         }
-        .navigationTitle("Apex TruCare III")
+        .navigationTitle(String(localized: "Apex TruCare III", comment: "Apex onboarding navigation title naming the pump"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { cancelToolbar }
     }
@@ -275,7 +275,8 @@ struct ApexOnboardingView: View {
                     selection: $model.heartbeat
                 ) {
                     ForEach(ApexConst.heartbeatPeriods, id: \.self) { minutes in
-                        Text("\(minutes) min").tag(minutes)
+                        Text(String(localized: "\(minutes) min", comment: "Apex setup heartbeat period picker row, minutes"))
+                            .tag(minutes)
                     }
                 }
                 .disabled(model.busy)
