@@ -119,7 +119,10 @@ public final class ApexDriver {
         )
         heartbeatOverdue = HeartbeatOverdue(log, state, manager, trace)
         linkSetup = LinkSetup(log, notifier, manager, state, heartbeatTick)
-        bolusCommand = BolusCommand(log, bolusDelivery, store, carrier, state, heartbeatTick, trace)
+        bolusCommand = BolusCommand(
+            log, bolusDelivery, store, carrier, state, heartbeatTick, trace,
+            readStatus: { manager.readStatus() }
+        )
         exchange.onHeartbeat = { [weak self] in self?.heartbeatCame() }
         exchange.onLinkReady = { [weak self] in self?.linkCameUp() }
     }
@@ -212,8 +215,19 @@ public final class ApexDriver {
         bolusCommandRunning = true
         queue.async { [self] in
             let result: BolusCommand.Result
-            if let refused = refusedByPumpState() {
-                result = BolusCommand.Result(success: false, enacted: false, deliveredUnits: 0.0, failure: refused)
+            if !linkUp() {
+                result = BolusCommand.Result(
+                    success: false, enacted: false, deliveredUnits: 0.0, failure: .notConnected
+                )
+            } else if !heartbeatTick.startIfNeeded() {
+                result = BolusCommand.Result(
+                    success: false, enacted: false, deliveredUnits: 0.0, failure: .noReconciliation
+                )
+            } else if pumpState.settings?.extendedBolusAllowed == true {
+                notifier.post(.pumpSettings, detail: ApexMessage.extendedAllowed.text, urgent: true)
+                result = BolusCommand.Result(
+                    success: false, enacted: false, deliveredUnits: 0.0, failure: .extendedAllowed
+                )
             } else {
                 result = bolusCommand.deliver(asked: units, type: type, serial: serial(), onProgress: onProgress)
             }

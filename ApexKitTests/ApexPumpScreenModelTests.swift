@@ -153,6 +153,39 @@ final class ApexPumpScreenModelTests: XCTestCase {
     }
 
     @MainActor
+    func testBolusSpeedAndScreenTimeoutChangesReachTheWriterWithOnlyTheirFieldChanged() {
+        let harness = screenModelHarness()
+        var completions: [(ApexFailure?) -> Void] = []
+        var applied: [ApexSettings] = []
+        harness.model.settingsWriter = { change, completion in
+            var copy = harness.baseSettings
+            change(&copy)
+            applied.append(copy)
+            completions.append(completion)
+        }
+
+        harness.model.changeSettings { $0.lowBolusSpeed = true }
+        XCTAssertEqual(completions.count, 1)
+        var expected = harness.baseSettings
+        expected.lowBolusSpeed = true
+        XCTAssertEqual(applied.last, expected)
+
+        completions[0](nil)
+        flushMainQueue()
+
+        harness.model.changeSettings { $0.screenTimeoutRaw = 1800 }
+        XCTAssertEqual(completions.count, 2)
+        expected = harness.baseSettings
+        expected.screenTimeoutRaw = 1800
+        XCTAssertEqual(applied.last, expected)
+
+        completions[1](nil)
+        flushMainQueue()
+        XCTAssertFalse(harness.model.settingsBusy)
+        XCTAssertNil(harness.model.settingsError)
+    }
+
+    @MainActor
     func testAChangeDuringABusyWriteThatFailsIsDroppedWithTheErrorShown() {
         let harness = screenModelHarness()
         var completions: [(ApexFailure?) -> Void] = []
@@ -430,6 +463,14 @@ final class ApexPumpScreenModelTests: XCTestCase {
     func testBatteryIconAndLowHelpers() {
         XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: nil), "questionmark.circle")
         XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 80), "battery.100")
+        XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 75), "battery.100")
+        XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 74), "battery.75")
+        XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 50), "battery.75")
+        XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 49), "battery.50")
+        XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 25), "battery.50")
+        XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 24), "battery.25")
+        XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 10), "battery.25")
+        XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 9), "battery.0")
         XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 5), "battery.0")
         XCTAssertFalse(ApexPumpScreenModel.batteryIsLow(percent: nil))
         XCTAssertTrue(ApexPumpScreenModel.batteryIsLow(percent: 10))

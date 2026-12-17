@@ -98,7 +98,9 @@ public final class ApexBolusDelivery {
     /// "A bolus runs" is a state of the whole driver: nothing is asked of the pump in it, neither a
     /// reconciliation nor a journal. Four things end it: the completion frame, the accepted cancel, the
     /// lost link, or the time the bolus takes by its ordered dose, `durationMs` from the acceptance (see
-    /// `BolusTiming`), and `BolusTiming.afterEndMs` more, when its frames were lost on the way. After a
+    /// `BolusTiming`), and `BolusTiming.afterEndMs` more, when its frames were lost on the way. That
+    /// deadline moves to the moment the delivered amount advances, plus `BolusTiming.afterEndMs` and
+    /// `BolusTiming.slowPortionMs`, for each advance still below the ordered dose. After a
     /// lost link the pump goes on: what it delivered comes from its record at the next reconciliation.
     public func bolus(
         units: Double,
@@ -132,7 +134,8 @@ public final class ApexBolusDelivery {
         if answer == .refused { return .refused }
         // The time to a first progress frame is counted from the pump's acceptance.
         let acceptedAt = time.uptimeMs()
-        let overBy = acceptedAt + durationMs + BolusTiming.afterEndMs
+        var overBy = acceptedAt + durationMs + BolusTiming.afterEndMs
+        var extendedTo = 0.0
         if answer == .none {
             let until = acceptedAt + timing.firstProgressWaitMs
             while progressFrames == 0 && !bolusFinished && time.uptimeMs() < until { time.sleep(ms: timing.pollMs) }
@@ -151,6 +154,10 @@ public final class ApexBolusDelivery {
         var lastReported = uncertain ? bolusDelivered : -1.0
         while !bolusFinished && !bolusCancelAccepted {
             let delivered = bolusDelivered
+            if delivered > extendedTo && delivered < units {
+                extendedTo = delivered
+                overBy = max(overBy, time.uptimeMs() + BolusTiming.afterEndMs + BolusTiming.slowPortionMs)
+            }
             if delivered != lastReported {
                 lastReported = delivered
                 onProgress(delivered)

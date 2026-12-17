@@ -182,6 +182,11 @@ public struct ApexSettings: Equatable, Codable {
     /// The pump menu's range for the low insulin warning, U.
     public static let lowInsulinUnitsRange = 5...50
 
+    /// The pump menu's screen-off choices: seconds paired with the raw deciseconds written.
+    public static let screenTimeoutOptions: [(seconds: Int, raw: Int)] = [
+        (15, 150), (30, 300), (60, 600), (180, 1800)
+    ]
+
     private static func putU16(_ payload: inout [UInt8], _ offset: Int, _ value: Int) {
         payload[offset] = UInt8(value & 0xFF)
         payload[offset + 1] = UInt8((value >> 8) & 0xFF)

@@ -515,10 +515,10 @@ final class ApexPumpScreenModel: ObservableObject {
         return percent <= 10
     }
 
-    /// The pump-alarm text shared by the banner and the announcement: the count is shown
-    /// only when more than one alarm is active.
+    /// The pump-alarm text of the announcement: the count is shown only when more than one
+    /// alarm is active.
     static func alarmText(alarmCount: Int) -> String {
-        let base = String(localized: "Pump alarm", comment: "Apex banner shown while a pump alarm is active")
+        let base = String(localized: "Pump alarm", comment: "Apex announcement of an active pump alarm")
         return alarmCount > 1 ? "\(base) (\(alarmCount))" : base
     }
 
@@ -948,24 +948,6 @@ struct ApexPumpScreen: View {
         }
     }
     
-    private func statusBlock(_ title: String, _ value: String, spoken: String, sensitive: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-
-            Text(value)
-                .font(.title3)
-                .fontWeight(.semibold)
-                .monospacedDigit()
-                .privacySensitive(sensitive)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(title)
-        .accessibilityValue(spoken)
-    }
-
     @ViewBuilder
     private func actionLabel(_ title: String, busy: String?) -> some View {
         if let busy {
@@ -987,8 +969,8 @@ struct ApexPumpScreen: View {
         Section(
             header: Text("Manage"),
             footer: Text(String(
-                localized: "Suspending stops all insulin until you resume it. The app does not restart delivery on its own.",
-                comment: "Apex pump screen footer explaining indefinite suspend"
+                localized: "Suspending stops all insulin until you resume it. The app does not restart delivery on its own. Bolus speed selects how fast the pump delivers a bolus: Normal or Slow.",
+                comment: "Apex pump screen footer explaining indefinite suspend and the bolus speed choice"
             ))
         ) {
             if model.isSuspended {
@@ -1062,6 +1044,28 @@ struct ApexPumpScreen: View {
                         comment: "Apex confirmation message before stopping delivery"
                     ))
                 }
+            }
+            if model.settings == nil {
+                Text(String(
+                    localized: "Waiting for the pump's settings.",
+                    comment: "Apex manage section note while the pump's settings have not been read"
+                ))
+                .foregroundColor(.secondary)
+            } else {
+                Picker(String(
+                    localized: "Bolus speed",
+                    comment: "Apex manage section picker label for the pump's bolus delivery speed"
+                ), selection: bolusSpeedBinding) {
+                    Text(String(
+                        localized: "Normal",
+                        comment: "Apex bolus speed picker choice for the normal delivery speed"
+                    )).tag(false)
+                    Text(String(
+                        localized: "Slow",
+                        comment: "Apex bolus speed picker choice for the slow delivery speed"
+                    )).tag(true)
+                }
+                .disabled(!model.canChangeSettings)
             }
         }
         .alert(
@@ -1166,8 +1170,9 @@ struct ApexPumpScreen: View {
                         Text("100%").tag(5)
                     }
                     Picker("Screen off", selection: screenOffBinding) {
-                        Text("15 s").tag(150)
-                        Text("60 s").tag(600)
+                        ForEach(ApexSettings.screenTimeoutOptions, id: \.raw) { option in
+                            Text("\(option.seconds) s").tag(option.raw)
+                        }
                     }
                     Picker("Auto power off", selection: autoPowerOffBinding) {
                         Text("Off").tag(AutoPowerOffChoice.off)
@@ -1250,6 +1255,13 @@ struct ApexPumpScreen: View {
         Binding(
             get: { model.settings?.keypadLock ?? false },
             set: { value in model.changeSettings { $0.keypadLock = value } }
+        )
+    }
+
+    private var bolusSpeedBinding: Binding<Bool> {
+        Binding(
+            get: { model.settings?.lowBolusSpeed ?? false },
+            set: { value in model.changeSettings { $0.lowBolusSpeed = value } }
         )
     }
 

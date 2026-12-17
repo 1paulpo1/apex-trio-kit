@@ -100,7 +100,8 @@ public enum AwaitResult {
 
 /// When a bolus of the ordered dose is over, by the delivery mechanics. Our
 /// bolus runs as a state of the whole driver until its completion frame or its accepted cancel; when
-/// neither comes, until this time from the pump's acceptance and `afterEndMs` more, see
+/// neither comes, until this time from the pump's acceptance and `afterEndMs` more — extended while
+/// the delivered amount advances, to the advance plus `afterEndMs` and `slowPortionMs`, see
 /// `ApexBolusDelivery`. Nothing is asked of the pump in it.
 ///
 /// The rule. The portions of a bolus go one a second at the normal bolus speed in the pump's
@@ -136,9 +137,11 @@ public enum BolusTiming {
     /// With no completion frame, the state "a bolus runs" lasts this much past the last portion: the record is written by then.
     public static let afterEndMs = 5_000
 
+    /// The interval between portions at the slow speed; also the extension each advance of the delivered amount gives the completion watch.
+    public static let slowPortionMs = 5_000
+
     private static let firstMs = 800
     private static let portionMs = 1_000
     private static let slowFirstMs = 5_200
-    private static let slowPortionMs = 5_000
     private static let maxPortions = 150
 }

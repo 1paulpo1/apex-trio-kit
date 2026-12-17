@@ -43,12 +43,16 @@ final class ApexAlertsTests: XCTestCase {
         XCTAssertEqual(ApexPumpAlarm(code: 13).screenTitle, "Reservoir empty")
         XCTAssertEqual(ApexPumpAlarm(code: 14).screenTitle, "Daily limit reached")
         XCTAssertEqual(ApexPumpAlarm(code: 8).screenTitle, "Alarm code 8")
+        XCTAssertEqual(ApexPumpAlarm(code: 1).screenTitle, "Alarm code 1")
+        XCTAssertEqual(ApexPumpAlarm(code: 2).screenTitle, "Alarm code 2")
 
         XCTAssertEqual(ApexPumpAlarm(code: 5).severity, .critical)
         XCTAssertEqual(ApexPumpAlarm(code: 13).severity, .critical)
         XCTAssertEqual(ApexPumpAlarm(code: 3).severity, .attention)
         XCTAssertEqual(ApexPumpAlarm(code: 14).severity, .attention)
         XCTAssertEqual(ApexPumpAlarm(code: 8).severity, .attention)
+        XCTAssertEqual(ApexPumpAlarm(code: 1).severity, .attention)
+        XCTAssertEqual(ApexPumpAlarm(code: 2).severity, .attention)
 
         // Alert strings are untouched by the screen descriptor.
         XCTAssertEqual(ApexPumpAlarm(code: 13).title, "Apex: reservoir empty")

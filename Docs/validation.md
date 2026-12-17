@@ -65,6 +65,7 @@ and write the evidence next to it.
 | Heartbeat | Watch several cycles on the pump screen. | Status advances with the configured period. No unexplained stale state. |
 | Temporary basal | Run a nonzero temp and a 0 U/h temp. Let each expire or cancel it. | Temp is enacted and finalized. Delivery returns to the scheduled rate. Exact-step rates produce no false off-step warning. |
 | Bolus and SMB | Deliver a manual bolus and let an SMB run. Include an exact-step manual bolus in the 2.025 U regression case when you can. | Pump journal and daily statistics reconcile within one 0.025 U step. No delivered bolus ends as `oursNoRecord` at 0 U. No duplicate command after reconnect or relaunch. |
+| External change between heartbeats | Change bolus speed or lock state on the pump itself, without telling the app, then order a bolus. | The driver latches the current speed and blockers at bolus start. Live progress does not end before the pump finishes a slow bolus. A bolus ordered while locked is refused locally or by the pump without being counted as delivered. |
 | Suspend and resume | Suspend from the app and resume. Suspend on the pump and resume if the pump allows it. | Screen, driver, and pump agree. Nothing delivers while suspended. |
 | Pump alarms | Use a code that occurs, or leave this unrun. | The active-alarms section names the code and the action. Settings stay blocked while it is active. The LoopKit alert issues once and retracts when the code clears. An unknown code shows its number and no guessed name. |
 | Disconnect and relaunch | Drop Bluetooth, then relaunch Trio during an idle period. Repeat once with a temp basal active if planned. | Reconnect and reconciliation complete. No insulin command is sent twice. No mismatch stays unresolved without a note in the record. |
@@ -97,6 +98,16 @@ Pass conditions:
 | 2026-12-04 … 2026-12-09 | `e7b25bf`, `20b993c`, `219579c`, `961d39d`, `90d956f` | [Seven-day observations](2026-12-09-seven-day-log-observations.md) |
 | 2026-12-07 … 2026-12-14 | `90d956f`, `aa87ff6`, bench `e7b25bf`, `27bdcf0` | [Seven-day observations](2026-12-14-seven-day-log-observations.md) |
 | 2026-12-15 | ApexKit `b50b8cf` bench build | Built for device testing. No run recorded yet. |
+| 2026-12-16 | ApexKit `b50b8cf` bench build | Deep-logging bench session below. Capture works for short frames. Slow-bolus scenario failed on stale speed latch. |
+
+### 2026-12-16 deep-logging bench session
+
+- Capture: 216 `DEEP|` lines from 18:29:58 to 18:40:05, none `<private>`. Largest frame was 96 bytes, so the long-frame truncation check was not exercised. 132 readable `APXT|` lines arrived in the same window.
+- Settings: heartbeat period and pump settings were written from the pump screen at the start of the window. One settings write (`control_0x32`) completed at 18:30:21.
+- Lock: the pump was locked on the pump, then a 0.1 U bolus was ordered at 18:34:18. The driver sent the command from the previous picture, the pump rejected `0x12`, and the bolus was reported not started. The pump screen showed no alarm block for the lock; the lock state only becomes visible after the next picture.
+- Bolus speed: speed was changed to slow on the pump after the 18:36:07 picture. A 0.1 U order at 18:36:42 was timed at normal speed, live progress ended after 8.8 s at a reported 0.025 U, and slow progress frames continued to 18:37:03. Reconciliation at 18:38:09 accounted the full ordered 0.1 U from the pump journal/statistics. A following 0.1 U order at normal speed completed in 4.5 s with 4 progress frames.
+- Result: incomplete. Capture gates pass for the frames observed. The external-change scenario fails until the speed/blocker latch is refreshed at bolus start and the completion deadline tolerates late progress frames.
+- Update: the fresh latch and deadline extension landed in `cec49a2`/`a8c9eb6` with seam and command tests (586 SwiftPM, 91 ApexKitTests green). The external-change scenario still needs its device re-run to close.
 
 ## Run record template
 
