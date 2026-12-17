@@ -60,8 +60,8 @@ final class ApexOnboardingModel: ObservableObject {
         }
     }
     @Published var password = "" {
-        // An acknowledgement made for the no-password reading does not carry to a later one:
-        // coming back to 000000 after a real password asks for it again.
+        // A manual edit means the pump does have a password: any no-password acknowledgement
+        // is dropped, so the toggle (which owns the 000000 sentinel) must be switched on again.
         didSet {
             if password != ApexBtPassword.none { acknowledgeNoPassword = false }
         }
