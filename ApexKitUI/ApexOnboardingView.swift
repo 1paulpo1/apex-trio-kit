@@ -286,7 +286,12 @@ struct ApexOnboardingView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.foundPumpName ?? "")
                         .monospacedDigit()
-                    secondaryCaption(model.foundAddress ?? "")
+                    if let signal = model.foundSignal {
+                        secondaryCaption(String(
+                            localized: "\(signal) dBm",
+                            comment: "Apex pairing caption showing the found pump's advertisement signal, decibel-milliwatts"
+                        ))
+                    }
                 }
                 Spacer()
                 Button {

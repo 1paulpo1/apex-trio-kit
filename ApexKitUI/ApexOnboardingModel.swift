@@ -15,9 +15,9 @@ final class ApexOnboardingModel: ObservableObject {
     }
 
     /// Where the search for the pump is: nothing yet, scanning, or the pump found, carrying the
-    /// advertisement address to connect to.
+    /// address to connect to and the advertisement's signal, dBm, when the phone reported one.
     enum Search: Equatable {
-        case idle, searching, found(String)
+        case idle, searching, found(address: String, signal: Int?)
     }
 
     /// What the coordinator does as the flow reaches its ends. `didCreate` fires when the pump is
@@ -132,7 +132,14 @@ final class ApexOnboardingModel: ObservableObject {
 
     /// The address of the found pump, nil until the search finds it and again after `searchAgain`.
     var foundAddress: String? {
-        if case let .found(address) = search { return address }
+        if case let .found(address, _) = search { return address }
+        return nil
+    }
+
+    /// The signal of the found pump's advertisement, dBm; nil until found, after `searchAgain`, or
+    /// when the phone reported no signal.
+    var foundSignal: Int? {
+        if case let .found(_, signal) = search { return signal }
         return nil
     }
 
@@ -260,7 +267,7 @@ final class ApexOnboardingModel: ObservableObject {
         let this = searchAttempt
         scanner.start { [weak self] found in
             guard let self, busy, searchAttempt == this, found.name == name else { return }
-            self.searchFound(address: found.address)
+            self.searchFound(address: found.address, signal: found.signal)
         }
         scheduleSearchTimeout(Self.searchSeconds) { [weak self] in
             guard let self, busy, searchAttempt == this else { return }
@@ -270,11 +277,11 @@ final class ApexOnboardingModel: ObservableObject {
 
     /// The search found the pump: the scanner stops, the announcement tells the user to enter the
     /// password, and the flow moves to the password step.
-    private func searchFound(address: String) {
+    private func searchFound(address: String, signal: Int?) {
         guard busy, search == .searching else { return }
         searchAttempt += 1          // the pending timeout stops mattering
         scanner.stop()
-        search = .found(address)
+        search = .found(address: address, signal: signal)
         busy = false
         message = String(
             localized: "Found. Enter the Bluetooth password.",
@@ -302,13 +309,13 @@ final class ApexOnboardingModel: ObservableObject {
     /// Test entry points for the search's found and timeout transitions: the scanner is not
     /// injectable, so the state machine is driven through these, which land on the same paths
     /// the scanner callback and the scheduled timeout take.
-    func foundForTesting(address: String) { searchFound(address: address) }
+    func foundForTesting(address: String, signal: Int? = nil) { searchFound(address: address, signal: signal) }
     func searchTimedOutForTesting() { searchTimedOut() }
 
     /// Preview entry point: show the found state with no search behind it, so the previews can
     /// show the password screen. Previews have no scanner and must not wait out a search.
-    func foundForPreview(address: String) {
-        search = .found(address)
+    func foundForPreview(address: String, signal: Int? = -63) {
+        search = .found(address: address, signal: signal)
         busy = false
     }
     #endif
@@ -319,7 +326,7 @@ final class ApexOnboardingModel: ObservableObject {
     /// the password step with the pairing message: a pump that vanished after the find is never
     /// silently proceeded past.
     func connect() {
-        guard step == .pairing, canConnect, case let .found(address) = search else { return }
+        guard step == .pairing, canConnect, case let .found(address, _) = search else { return }
         let wanted = serial.trimmingCharacters(in: .whitespacesAndNewlines)
         busy = true
         message = String(localized: "Found. Connecting.", comment: "Apex pairing message when the pump is found and connecting")
@@ -360,7 +367,9 @@ final class ApexOnboardingModel: ObservableObject {
         let this = setupWrite
         let manager = pumpManager
         let write: (@escaping (ApexPumpSetup.Outcome) -> Void) -> Void =
-            setupForApp ?? { completion in manager.driver.setupForApp(completion: completion) }
+            // The flow shows its own completion message: the driver's "already set up" notice
+            // would contradict it on a pump configured before.
+            setupForApp ?? { completion in manager.driver.setupForApp(notify: false, completion: completion) }
         DispatchQueue.main.async { [weak self] in
             guard let self, setupWrite == this else { return }
             write { [weak self] outcome in

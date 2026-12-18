@@ -114,13 +114,31 @@ final class ApexOnboardingModelTests: XCTestCase {
 
         model.foundForTesting(address: "ADDR-1")
 
-        XCTAssertEqual(model.search, .found("ADDR-1"))
+        XCTAssertEqual(model.search, .found(address: "ADDR-1", signal: nil))
         XCTAssertFalse(model.busy)
         XCTAssertEqual(model.step, .pairing)               // the password step, not the setup step
         XCTAssertFalse(model.canConnect)                   // the password is asked only after the find
         XCTAssertEqual(model.message, "Found. Enter the Bluetooth password.")
         XCTAssertEqual(announcements.last, "Found. Enter the Bluetooth password.")
         XCTAssertNil(model.pairingError)                   // an announcement, not an alert
+    }
+
+    func testFoundCarriesTheAdvertisementSignalAndSearchAgainClearsIt() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        let model = makeModel(manager: manager)
+        model.continueToPairing()
+        model.serial = "12345678"
+        model.searchForPump()
+
+        model.foundForTesting(address: "ADDR-1", signal: -63)
+
+        XCTAssertEqual(model.foundSignal, -63)
+
+        model.searchAgain()
+
+        XCTAssertNil(model.foundSignal)
+        XCTAssertNil(model.foundAddress)
+        XCTAssertEqual(model.search, .idle)
     }
 
     func testSearchTimeoutPublishesNotFoundAndStaysAtPairing() {
@@ -225,7 +243,7 @@ final class ApexOnboardingModelTests: XCTestCase {
         // The pump was found but is gone: the screen stays on the password step with the
         // pairing failure message, never silently proceeds.
         XCTAssertEqual(model.step, .pairing)
-        XCTAssertEqual(model.search, .found("NEW-ADDR"))
+        XCTAssertEqual(model.search, .found(address: "NEW-ADDR", signal: nil))
         XCTAssertEqual(
             model.message,
             "The pump did not answer. Check the serial number and keep the pump near the phone."
@@ -614,7 +632,7 @@ final class ApexOnboardingModelTests: XCTestCase {
         XCTAssertEqual(model.step, .pairing)
         XCTAssertEqual(model.serial, "12345678")           // the pairing inputs are still filled
         XCTAssertEqual(model.password, "654321")
-        XCTAssertEqual(model.search, .found("ADDR"))
+        XCTAssertEqual(model.search, .found(address: "ADDR", signal: nil))
         // Back does not roll the pump back: it stays paired and flagged; Cancel is what forgets it.
         XCTAssertTrue(manager.settings.state.onboarded)
         XCTAssertTrue(manager.settings.state.setupPending)
@@ -734,11 +752,11 @@ final class ApexOnboardingModelTests: XCTestCase {
         model.serial = "12345678"
         model.searchForPump()
         model.foundForTesting(address: "ADDR")
-        XCTAssertEqual(model.search, .found("ADDR"))
+        XCTAssertEqual(model.search, .found(address: "ADDR", signal: nil))
 
         model.serial = "12345678"                          // a same-value commit is not an edit
 
-        XCTAssertEqual(model.search, .found("ADDR"))
+        XCTAssertEqual(model.search, .found(address: "ADDR", signal: nil))
     }
 
     // MARK: Highlight

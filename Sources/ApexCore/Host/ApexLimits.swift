@@ -136,7 +136,9 @@ public final class ApexPumpSetup {
     /// The screen-off time set up for the app, tenths of a second: 15 s.
     public static let screenTimeoutRaw = 150
 
-    public func setupForApp() -> Outcome {
+    /// - Parameter notify: whether the app is told when the pump was set up already. The onboarding
+    ///   runs its own completion message, so it asks for silence; the pump screen posts as before.
+    public func setupForApp(notify: Bool = true) -> Outcome {
         if !manager.linked { return failed(ApexMessage.notConnected.text) }
         if pumpState.takesNoCommands { return failed(ApexMessage.pumpNotTakingCommands.text) }
         guard let current = manager.readStatus()?.settings else { return failed(ApexMessage.notConnected.text) }
@@ -146,7 +148,9 @@ public final class ApexPumpSetup {
         wanted.alarmSignalType = ApexSettings.alarmTypeVibration
         wanted.screenTimeoutRaw = Self.screenTimeoutRaw
         if wanted.mirroredFieldsMatch(current) {
-            notifier.post(.pumpSettings, detail: ApexMessage.setupAlready.text, urgent: false)
+            if notify {
+                notifier.post(.pumpSettings, detail: ApexMessage.setupAlready.text, urgent: false)
+            }
             return Outcome(failure: nil, enacted: false)
         }
         if let failure = manager.writeSettings(wanted) {

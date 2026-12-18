@@ -336,8 +336,8 @@ public final class ApexDriver {
     }
 
     /// Set the pump up for the app, in its turn, see `ApexPumpSetup.setupForApp`.
-    public func setupForApp(completion: @escaping (ApexPumpSetup.Outcome) -> Void) {
-        queue.async { [self] in completion(pumpSetup.setupForApp()) }
+    public func setupForApp(notify: Bool = true, completion: @escaping (ApexPumpSetup.Outcome) -> Void) {
+        queue.async { [self] in completion(pumpSetup.setupForApp(notify: notify)) }
     }
 
     /// Change the pump's settings, in its turn: a fresh status read, the change applied to the whole
