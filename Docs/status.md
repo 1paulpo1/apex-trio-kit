@@ -1,15 +1,15 @@
 # ApexKit status
 
-Updated 2026-12-16. Evidence so far comes from one pump and one phone. Where a row says
+Updated 2026-12-19. Evidence so far comes from one pump and one phone. Where a row says
 "supported", read it as implemented and unit-tested unless the same row says field-tested.
 
 ## Snapshot
 
 | Item | Value |
 | --- | --- |
-| Latest bench build | ApexKit `b50b8cf` with SyaiKit `ee0b433` (SyaiKit PR #5), built 2026-12-15. No device run has been recorded for it yet. |
+| Latest bench build | ApexKit `0a1307d` with SyaiKit `ee0b433` (SyaiKit PR #5), built 2026-12-17. Device run recorded in [Docs/validation.md](validation.md) §5. Onboarding fixes `6f5a069` (ApexKit) and `0f011bdd4` (Trio harness) are committed but not yet in a bench build. |
 | Branches | `dev` is the integration/default branch. Local `dev` is ahead of `origin/dev` and is not pushed as a release at this update. `main` is an older snapshot that does not track `dev`. |
-| Tests at `b50b8cf` | `swift test`: 580 passing. ApexKitTests in a Trio workspace: 90 passing. |
+| Tests at `6f5a069` | `swift test`: 588 passing. ApexKitTests in a Trio workspace: 130 passing. A further pump-screen refactor is in progress on `dev`. |
 | Automation | None. The GitHub Actions workflow was removed on 2026-12-09 after hosted runners timed out. |
 | License | AGPL-3.0. Trio adopted AGPL-3.0 in [nightscout/Trio#1840](https://github.com/nightscout/Trio/pull/1840), so the license no longer blocks integration. |
 
@@ -31,11 +31,11 @@ code-supported by the protocol layer and have no field record yet. See roadmap g
 
 | Gate | State | Closes when |
 | --- | --- | --- |
-| Readable APXT trace capture | Implemented and merged in `460f178`. No device export has confirmed readable `APXT|` lines yet. | The capture check in [Docs/validation.md](validation.md) §2 passes on a recorded export. |
-| Deep BLE logging capture | Implemented and merged in `460f178`. No device export has confirmed `DEEP|` lines yet. | The capture check in [Docs/validation.md](validation.md) §2 passes on a recorded export. |
+| Readable APXT trace capture | Implemented and merged in `460f178`; the 2026-12-16 export carried readable `APXT|` lines. Long-frame truncation was not exercised. | The capture check in [Docs/validation.md](validation.md) §2 passes on a recorded export with a full-size frame. |
+| Deep BLE logging capture | Implemented and merged in `460f178`; the 2026-12-16 export carried 216 `DEEP|` lines, none `<private>`. The longest frame was 96 bytes, so the long-frame check is open. | The capture check in [Docs/validation.md](validation.md) §2 passes on a recorded export with an untruncated full-size frame. |
 | Bolus-pairing regression | Fix merged. The exact-step case has not been exercised on a pump since the rebuild. | The 2.025 U scenario in [Docs/validation.md](validation.md) §3 records the accounting outcome. |
 | CodeFault self-heal | Merged in `460f178`, covered by replay tests built from the 2026-12-14 pump answers. No real-pump occurrence since. | A field occurrence settles without forget/re-pair, or the PR description accepts replay-only evidence. |
-| Current-build soak | The `b50b8cf` bench build has no field run yet. | One recorded run meets the pass conditions in [Docs/validation.md](validation.md) §4. |
+| Current-build soak | The `0a1307d` bench build has no recorded soak; the 2026-12-17 run covered onboarding and bolus-latch scenarios only. | One recorded run meets the pass conditions in [Docs/validation.md](validation.md) §4. |
 
 ## Known issues
 
@@ -46,6 +46,7 @@ code-supported by the protocol layer and have no field record yet. See roadmap g
 | CodeFault lock-out on 2026-12-14: the pump returned a full journal that never laid over the driver cells, and every insulin command was refused until forget/re-pair. | The fail-safe held. Self-heal merged in `460f178`; field proof open, see gates above. | [2026-12-14 log review](2026-12-14-seven-day-log-observations.md) §2.3 |
 | Read timeouts (`no answer to read 0x00`). | 114 incidents in the Dec-09 window and 91 in the Dec-14 window, all recovered on retry with no command lost. Monitor the count on each run. | [2026-12-09 log review](2026-12-09-seven-day-log-observations.md), [2026-12-14 log review](2026-12-14-seven-day-log-observations.md) |
 | Stale driver state after a change made on the pump between heartbeats. On 2026-12-16 the bolus speed was switched to slow on the pump after the last picture; the driver still timed a 0.1 U order at normal speed, ended live progress at 0.025 U after 8.8 s, and the journal later accounted the full 0.1 U. A lock applied in the same gap is likewise invisible to the driver and screen until the next picture, so a bolus sent then is rejected by the pump instead of locally. | Fixed in code (`cec49a2`, `a8c9eb6`): speed and blockers are latched from a fresh status read at bolus start (nil read sends nothing), and the completion deadline extends while the delivered amount advances. Covered by seam/command tests; the on-device re-run of the external-change scenario is still pending. | [Validation run record, 2026-12-16](validation.md#2026-12-16-deep-logging-bench-session) |
+| Onboarding issues found on the 2026-12-17 bench run: the found pump showed CoreBluetooth's phone-local UUID as an address; the home screen kept `Pump setup incomplete` after setup until relaunch; an already-configured pump raised the `Apex: pump settings` "already set up" alert beside the completion message. | Fixed: `6f5a069` shows the advertisement signal instead of the UUID and keeps the already-set-up notice off onboarding; Trio harness `0f011bdd4` recomputes the highlight on completion and on manager updates. Not yet verified on a device. | [Validation run record, 2026-12-17](validation.md#2026-12-17-onboarding-and-bolus-latch-bench-session) |
 
 ## Limitations
 

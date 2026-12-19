@@ -3,44 +3,79 @@
 Swift driver for the Apex TruCare III insulin pump, built for Trio. This is an independent fork of
 [russoturisto2026-create/apex-trio-kit](https://github.com/russoturisto2026-create/apex-trio-kit).
 
-> **Not clinically validated. Not a recommendation for general use.**
->
-> A single self-test is documented in
-> [issue #4](https://github.com/russoturisto2026-create/apex-trio-kit/issues/4). It is a field report,
-> not a clinical study. Current commit pins, field-test metrics, and known failure modes are in
-> [Docs/status.md](Docs/status.md), which is updated as the project changes.
+> **NOT CLINICALLY VALIDATED**
+> This software controls an insulin pump. **DO NOT USE IT** for diabetes management. It has not been reviewed by any regulator and is intended for testing and development only.
+> Read [DISCLAIMER.md](DISCLAIMER.md) before building or using anything from this repository.
 
-Current state (2026-12-15): `dev` is the integration and GitHub default branch; local `dev` is
-ahead of `origin/dev` and has not been pushed as a release. Field evidence, current pins, and
-open verification gates are summarized in status.md.
 
 ## What this is
 
 This repository is an independent Swift port of the Apex pump driver from
-[aaps-apex-driver](https://github.com/russoturisto2026-create/aaps-apex-driver). It targets the Apex
-TruCare III and protocol versions 4.10 to 4.12 (firmware 1.0.6.25 to 1.1.1.0). The pump protocol is
-documented at
+[aaps-apex-driver](https://github.com/russoturisto2026-create/aaps-apex-driver). It targets the Apex TruCare III and protocol versions 4.10 to 4.12 (firmware 1.0.6.25 to 1.1.1.0). The pump protocol is documented at
 [apex-trucare-III-protocol](https://github.com/russoturisto2026-create/apex-trucare-III-protocol).
 
-The core is a plain Swift package. The Trio adapter and UI live in this repository; they are not part
-of Trio. Branches: `dev` is the integration and default branch, `main` is an older snapshot that
-does not track `dev`, and `feat/*` branches are short-lived.
+The core is a plain Swift package. The Trio adapter and UI live in this repository; they are not part of Trio. Branches: `dev` is the integration and default branch, `main` is an older snapshot that does not track `dev`, and `feat/*` branches are short-lived.
+
+## Why this exists
+
+**TL;DR:** Apex TruCare III is the only BLE tube pump that is both available and
+officially approved in Russia, and it is compatible with Medtronic infusion sets.
+For many people in Russia this makes it the only realistic option for starting
+modern open-source AID (such as Trio) with minimal financial investment. The
+original distributor ships its own proprietary AID with limited CGM support;
+this project instead aims to integrate Apex into the mature community ecosystem.
+
+See [DISCLAIMER.md](DISCLAIMER.md) for the origin of this work, its independence from the
+manufacturer and distributor, and the limits of what it is.
 
 ## Features on `dev`
 
-- the `ApexCore` protocol implementation, bolus and basal accounting, daily statistics, pump clock,
-  heartbeat reconciliation, request/response exchange, and commands;
-- the `ApexBluetooth` link on CoreBluetooth;
-- the LoopKit pump manager, on-disk state, host rows, and pump alarm alerts;
-- the pairing flow with serial number, password, and insulin type;
-- the pump screen with delivery, reservoir, battery, connection, and active-alarm status;
-- bolus and basal handling, including suspend and resume;
-- pump settings for notifications, low reservoir, display, language, and heartbeat;
-- the pump setup flow and the `ApexKitPlugin` wrapper for the Loop plugin loader.
+`dev` is the active integration branch. It is **not a stable release** — see
+[Docs/status.md](Docs/status.md) for what has actually been field-tested and
+what is still known to be broken.
 
-The core has 580 SwiftPM tests; run them locally with `swift test`. The Trio adapter and pump-screen
-model have 90 ApexKitTests in a Trio workspace (see below). On-device behavior of the Bluetooth link
-and driver is covered by the field logs summarized in Docs/status.md.
+**Pairing and setup**
+- Three-step onboarding: an introduction, a pairing screen that finds the pump by its serial
+  before asking for the Bluetooth password (showing the advertisement's signal), and a mandatory
+  setup screen.
+- Setup step: insulin type (required when the host offers types), heartbeat period, and a
+  `Set pump` write that applies the driver's baseline settings.
+- The setup step is persisted: a pump paired but not set up stays flagged, the home screen shows
+  `Pump setup incomplete`, and the next opening resumes at that step.
+- Cancel on any step rolls the whole onboarding back, including forgetting a paired pump.
+
+**Daily use**
+- Deliver boluses and manage basal rates, including suspend and resume; the bolus speed can be
+  switched between Normal and Slow.
+- Speed and blockers (lock, suspend, alarm) are refreshed from the pump right before a bolus, and
+  live progress follows the pump to completion.
+- See live pump state at a glance: current delivery, reservoir level, battery, connection status,
+  and the active alarms with the action each requires.
+- Daily statistics and bolus/basal accounting.
+
+**Pump configuration**
+- Adjust notifications (alarm signal and duration, low reservoir), display (brightness, screen
+  off 15/30/60/180 s, auto power off), language, keypad lock, and heartbeat period.
+- Active alarms are listed as they are active and cleared on the pump.
+
+**Data and privacy**
+- Serial number and pump password are stored in the iOS Keychain.
+
+**Trio integration**
+- LoopKit pump manager with on-disk state persistence.
+- `ApexKitPlugin` wrapper for the Loop plugin loader.
+- Optional readable trace and deep BLE logging for bench diagnosis, off by default.
+
+**Not yet supported**
+- Full pump lock from the app (the pump screen says so).
+- Non-alkaline battery gauges: the percent is an alkaline estimate from voltage or bars.
+- Extended boluses are written off by the driver's setup on purpose; the pump cannot run a
+  standard bolus while one is active.
+
+Internals — protocol layer, Bluetooth link, request/response exchange — are
+described in [Architecture](#architecture). Field evidence, open gates, and the
+run checklist are in [Docs/status.md](Docs/status.md),
+[Docs/roadmap.md](Docs/roadmap.md), and [Docs/validation.md](Docs/validation.md).
 
 ## Architecture
 
@@ -49,23 +84,29 @@ and driver is covered by the field logs summarized in Docs/status.md.
 | `Sources/ApexCore` | Protocol, accounting, statistics, clock, exchange, commands, host protocols |
 | `Sources/ApexBluetooth` | CoreBluetooth link to the pump |
 | `ApexKit` | LoopKit pump manager, on-disk state, host rows, alarms |
-| `ApexKitUI` | Pairing screen and pump screen |
+| `ApexKitUI` | Onboarding, pump screen and settings |
 | `ApexKitPlugin` | Loop plugin wrapper |
 | `ApexKit.xcodeproj` | Xcode targets and the core test scheme |
 
-The app-facing side is separated by protocols in `Sources/ApexCore/Host`: the link (`ApexLink`), the
-store (`ApexStore`), settings, alerts, and the host's history.
+The app-facing side is separated by protocols in `Sources/ApexCore/Host`: the link (`ApexLink`),
+the store (`ApexStore`), settings, alerts, and the host's history.
 
 `ApexKit` and `ApexKitPlugin` need LoopKit, so they are built from Trio's workspace. The checked-in
 Xcode project also builds the core framework and its tests without Trio.
 
 ## Build and test
 
-Requirements:
+| Component | Version |
+| --- | --- |
+| Apex TruCare III firmware | 1.0.6.25 – 1.1.1.0 |
+| Pump protocol | 4.10 – 4.12 |
+| Trio | the maintainer's Trio fork as a bench harness; pins in [Docs/status.md](Docs/status.md) |
+| Swift | 5.9+ |
+| iOS / macOS (core package) | 15 / 12+ |
+| iOS (Xcode project) | 17.6+ |
+| Xcode (checked-in project) | 26.2 or newer |
 
-- Swift 5.9 or newer for the Swift package.
-- The core package supports iOS 15 and macOS 12 or newer.
-- Xcode 26.2 or newer for the checked-in Xcode project; its app targets use an iOS 17.6 deployment target.
+At `dev` `6f5a069`: `swift test` 588 passing; ApexKitTests 130 passing in a Trio workspace.
 
 Build and test the core package:
 
@@ -78,7 +119,7 @@ Build and test the core from the Xcode project:
 
 ```bash
 xcodebuild -project ApexKit.xcodeproj -scheme ApexCoreTests \
-  -destination 'platform=iOS Simulator,name=iPhone 17' test
+  -destination 'platform=iOS Simulator,name=<iPhone>' test
 ```
 
 The Trio adapter is not a standalone app. Build it from a Trio workspace with the ApexKit project
@@ -86,15 +127,20 @@ checked out at `ApexKit/`. From the Trio checkout root, the adapter/UI model tes
 
 ```bash
 CI=true xcodebuild test -workspace Trio.xcworkspace -scheme ApexKit \
-  -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.6' \
+  -destination 'platform=iOS Simulator,name=<iPhone>,OS=<OS>' \
   -skipPackagePluginValidation -skipMacroValidation -only-testing:ApexKitTests
 ```
 
+Fill in `<iPhone>` and `<OS>` with your simulator options.
+
 ## Trio integration
 
-The driver integration is not merged into Trio yet, and no integration pull request is open. Bench
-builds use the maintainer's Trio fork as a test harness, not as a supported Trio release; the pins
-used for the latest bench build and the field-test notes are in [Docs/status.md](Docs/status.md).
+The driver is **not merged into Trio yet**, and no integration pull request is currently open.
+Bench builds run against the maintainer's Trio fork as a test harness — it is not a supported
+Trio release. The exact Trio commits, plugin pins, and field-test notes used for the latest bench
+build are recorded in [Docs/status.md](Docs/status.md); the gates still open before integration
+are in [Docs/roadmap.md](Docs/roadmap.md), and the bench checklist is
+[Docs/validation.md](Docs/validation.md).
 
 This repository does not use GitHub Actions. Run the core tests locally with the commands above;
 Trio integration requires a Trio workspace and is not part of this repository's automation.
@@ -103,18 +149,15 @@ Trio integration requires a Trio workspace and is not part of this repository's 
 
 The original project is
 [russoturisto2026-create/apex-trio-kit](https://github.com/russoturisto2026-create/apex-trio-kit).
-The upstream pull requests #1 to #3 were closed without merge. The field report is
-[issue #4](https://github.com/russoturisto2026-create/apex-trio-kit/issues/4).
 
-The reverse engineering and the original Apex driver codebase are by
-[russoturisto2026-create](https://github.com/russoturisto2026-create). This fork builds on that work.
-The repository cleanup, README, and UI changes are in this fork; `ApexKit` and `ApexKitUI` remain
-derived from the original project.
+Reverse engineering and the original Apex driver codebase were done by
+[russoturisto2026-create](https://github.com/russoturisto2026-create). This fork builds on
+that work; `ApexKit` and `ApexKitUI` remain derived from the original project.
 
 Coordination is welcome through the upstream issue tracker. This fork does not speak for the
 original author, Trio, or Nightscout.
-
 ## License
 
-This repository is AGPL-3.0; see [LICENSE](LICENSE). Trio is MIT. Trio has accepted AGPL-3.0 for
-this integration ([nightscout/Trio#1840](https://github.com/nightscout/Trio/pull/1840)).
+This repository is licensed under **AGPL-3.0**; see [LICENSE](LICENSE) for the full
+text. Trio has also adopted AGPL-3.0 as its license, which keeps the two projects
+compatible.

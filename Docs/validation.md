@@ -99,6 +99,16 @@ Pass conditions:
 | 2026-12-07 … 2026-12-14 | `90d956f`, `aa87ff6`, bench `e7b25bf`, `27bdcf0` | [Seven-day observations](2026-12-14-seven-day-log-observations.md) |
 | 2026-12-15 | ApexKit `b50b8cf` bench build | Built for device testing. No run recorded yet. |
 | 2026-12-16 | ApexKit `b50b8cf` bench build | Deep-logging bench session below. Capture works for short frames. Slow-bolus scenario failed on stale speed latch. |
+| 2026-12-17 | ApexKit `0a1307d` bench build (bolus-latch + onboarding) | Onboarding and bolus-latch bench session below. Working overall; three UI/state defects found, fixed in `6f5a069` and Trio harness `0f011bdd4`, not yet rebuilt. |
+
+### 2026-12-17 onboarding and bolus-latch bench session
+
+- Build: ApexKit `0a1307d` (merges of `feat/bolus-speed-latch` and `feat/onboarding`) with SyaiKit `ee0b433`.
+- Onboarding: the three screens, image cards, floating action bar, search-then-password flow, signal caption, Cancel rollback and persisted setup step behaved as designed on the device.
+- Bolus: speed/blocker latch and the extended watch were not reported as problems on this run.
+- Defects found: (1) the found pump's caption showed CoreBluetooth's phone-local UUID instead of a useful reading; (2) `Pump setup incomplete` stayed on the home screen after setup finished until Trio restarted; (3) on a pump configured before, the "already set up" alert appeared beside the completion message.
+- Follow-up: (1) and (3) fixed in `6f5a069` (signal caption, quiet setup write on onboarding); (2) fixed in the Trio harness `0f011bdd4` (recompute highlight on completion and on manager updates). None of the three has been re-run on a device yet.
+- Result: pass with defects; device re-run pending.
 
 ### 2026-12-16 deep-logging bench session
 
