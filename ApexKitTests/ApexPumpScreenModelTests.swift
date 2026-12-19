@@ -267,6 +267,8 @@ final class ApexPumpScreenModelTests: XCTestCase {
             linkConnected: false, linkConnecting: false, initialized: true, stale: true, ageSeconds: 600
         )
         XCTAssertEqual(summary.category, .notConnected)
+        XCTAssertEqual(summary.statusText, "Not connected")
+        XCTAssertNil(summary.detailText)
         XCTAssertEqual(summary.text, "Not connected")
 
         summary = ApexPumpScreenModel.connectionSummary(
@@ -279,6 +281,8 @@ final class ApexPumpScreenModelTests: XCTestCase {
             linkConnected: false, linkConnecting: true, initialized: true, stale: true, ageSeconds: 600
         )
         XCTAssertEqual(summary.category, .connecting)
+        XCTAssertEqual(summary.statusText, "Connecting")
+        XCTAssertNil(summary.detailText)
         XCTAssertEqual(summary.text, "Connecting")
 
         summary = ApexPumpScreenModel.connectionSummary(
@@ -291,6 +295,8 @@ final class ApexPumpScreenModelTests: XCTestCase {
             linkConnected: true, linkConnecting: false, initialized: true, stale: true, ageSeconds: 600
         )
         XCTAssertEqual(summary.category, .stale)
+        XCTAssertEqual(summary.statusText, "Connected")
+        XCTAssertEqual(summary.detailText, "No recent data")
         XCTAssertEqual(summary.text, "Connected, no data")
 
         // Staleness only counts once the pump has answered at all.
@@ -304,6 +310,8 @@ final class ApexPumpScreenModelTests: XCTestCase {
             linkConnected: true, linkConnecting: false, initialized: true, stale: false, ageSeconds: 0
         )
         XCTAssertEqual(summary.category, .updated)
+        XCTAssertEqual(summary.statusText, "Connected")
+        XCTAssertTrue(summary.detailText?.hasPrefix("Updated") == true)
         XCTAssertTrue(summary.text.hasPrefix("Connected"))
         XCTAssertTrue(summary.text.contains("updated"))
 
@@ -311,6 +319,8 @@ final class ApexPumpScreenModelTests: XCTestCase {
             linkConnected: true, linkConnecting: false, initialized: true, stale: false, ageSeconds: 300
         )
         XCTAssertEqual(summary.category, .updated)
+        XCTAssertEqual(summary.statusText, "Connected")
+        XCTAssertTrue(summary.detailText?.hasPrefix("Updated") == true)
         XCTAssertTrue(summary.text.hasPrefix("Connected"))
         XCTAssertTrue(summary.text.contains("updated"))
         XCTAssertTrue(summary.text.contains("5"))
@@ -320,6 +330,8 @@ final class ApexPumpScreenModelTests: XCTestCase {
             linkConnected: true, linkConnecting: false, initialized: false, stale: false, ageSeconds: nil
         )
         XCTAssertEqual(summary.category, .connected)
+        XCTAssertEqual(summary.statusText, "Connected")
+        XCTAssertNil(summary.detailText)
         XCTAssertEqual(summary.text, "Connected")
     }
 
@@ -371,14 +383,15 @@ final class ApexPumpScreenModelTests: XCTestCase {
         XCTAssertFalse(harness.model.canChangeSettings)
     }
 
-    func testConnectionTextPrecedenceAndStaleToggle() {
+    func testConnectionValueTextPrecedenceAndStaleToggle() {
         // The link cannot be brought up in a test (no peripheral stands behind
         // `ApexBluetoothLink`), so the fresh/stale texts are pinned through the pure helper in
         // `testConnectionSummaryPrecedence`. Here the single stale definition and the model's
         // not-connected precedence over it are pinned at model level.
         let harness = screenModelHarness()
         XCTAssertEqual(harness.model.connectionCategory, .notConnected)
-        XCTAssertEqual(harness.model.connectionText, "Not connected")
+        XCTAssertEqual(harness.model.connectionValueText, "Not connected")
+        XCTAssertNil(harness.model.connectionDetailText)
         XCTAssertFalse(harness.manager.pumpDataIsStale)
 
         let nowMs = Int(Date().timeIntervalSince1970 * 1_000)
@@ -388,7 +401,8 @@ final class ApexPumpScreenModelTests: XCTestCase {
         harness.model.open()
         harness.model.close()
         XCTAssertEqual(harness.model.connectionCategory, .notConnected)
-        XCTAssertEqual(harness.model.connectionText, "Not connected")
+        XCTAssertEqual(harness.model.connectionValueText, "Not connected")
+        XCTAssertNil(harness.model.connectionDetailText)
     }
 
     func testAlarmCountPublishesActiveCodeCount() {
@@ -417,21 +431,84 @@ final class ApexPumpScreenModelTests: XCTestCase {
         XCTAssertEqual(ApexPumpScreenModel.alarmText(alarmCount: 2), "Pump alarm (2)")
     }
 
-    func testBatteryTextQualifiesPercentAsGauge() {
+    func testBatteryTextSplitsEstimatedPercentAndVolts() {
         let harness = screenModelHarness()
         defer { harness.model.close() }
-        // V1 only (2 bars): percent with no volts is still only a gauge.
-        XCTAssertEqual(harness.model.batteryText, "gauge 50%")
+        // V1 only (2 bars): percent with no volts is shown as an estimate with no detail.
+        XCTAssertEqual(harness.model.batteryValueText, "≈ 50%")
+        XCTAssertNil(harness.model.batteryDetailText)
+        XCTAssertEqual(harness.model.batteryCategory, .normal)
 
         harness.manager.driver.pumpState.applyStatusV2(ApexStatusV2(activeInsulinUnits: 0, batteryVolts: 1.38))
         harness.model.open()
         harness.model.close()
-        XCTAssertEqual(harness.model.batteryText, "1.38 V (gauge 52%)")
+        XCTAssertEqual(harness.model.batteryValueText, "≈ 52%")
+        XCTAssertEqual(harness.model.batteryDetailText, "1.38 V")
+        XCTAssertEqual(harness.model.batteryCategory, .normal)
 
         harness.manager.driver.pumpState.applyStatusV2(ApexStatusV2(activeInsulinUnits: 0, batteryVolts: 1.26))
         harness.model.open()
         harness.model.close()
-        XCTAssertEqual(harness.model.batteryText, "1.26 V (gauge 10%)")
+        XCTAssertEqual(harness.model.batteryValueText, "≈ 10%")
+        XCTAssertEqual(harness.model.batteryDetailText, "1.26 V")
+        XCTAssertEqual(harness.model.batteryCategory, .critical)
+    }
+
+    func testBatteryCategoryThresholds() {
+        let harness = screenModelHarness()
+        defer { harness.model.close() }
+
+        func applyVolts(_ volts: Double) {
+            harness.manager.driver.pumpState.applyStatusV2(ApexStatusV2(activeInsulinUnits: 0, batteryVolts: volts))
+            harness.model.open()
+            harness.model.close()
+        }
+
+        // 50% from the V1 bars is normal.
+        XCTAssertEqual(harness.model.batteryPercent, 50)
+        XCTAssertEqual(harness.model.batteryCategory, .normal)
+
+        // 21% normal, 20% and 11% low, 10% and below critical.
+        applyVolts(1.2305 + 21.0 / 350.0)
+        XCTAssertEqual(harness.model.batteryPercent, 21)
+        XCTAssertEqual(harness.model.batteryCategory, .normal)
+
+        applyVolts(1.2305 + 20.0 / 350.0)
+        XCTAssertEqual(harness.model.batteryPercent, 20)
+        XCTAssertEqual(harness.model.batteryCategory, .low)
+
+        applyVolts(1.2305 + 11.0 / 350.0)
+        XCTAssertEqual(harness.model.batteryPercent, 11)
+        XCTAssertEqual(harness.model.batteryCategory, .low)
+
+        applyVolts(1.2305 + 10.0 / 350.0)
+        XCTAssertEqual(harness.model.batteryPercent, 10)
+        XCTAssertEqual(harness.model.batteryCategory, .critical)
+
+        applyVolts(1.20)
+        XCTAssertEqual(harness.model.batteryPercent, 0)
+        XCTAssertEqual(harness.model.batteryCategory, .critical)
+    }
+
+    func testUninitializedModelHasEmptyDisplay() {
+        let manager = ApexPumpManager(state: ApexManagerState(), passwords: ApexMemoryPasswordStore())
+        let model = ApexPumpScreenModel(manager)
+        defer { model.close() }
+
+        XCTAssertEqual(model.deliveryValueText, "—")
+        XCTAssertNil(model.deliveryBadgeText)
+        XCTAssertEqual(model.deliveryCategory, .uninitialized)
+        XCTAssertEqual(model.deliverySpokenText, "no data")
+
+        XCTAssertEqual(model.reservoirValueText, "—")
+        XCTAssertNil(model.reservoirProgress)
+        XCTAssertEqual(model.reservoirCategory, .unknown)
+        XCTAssertEqual(model.reservoirSpokenText, "no data")
+
+        XCTAssertEqual(model.batteryValueText, "—")
+        XCTAssertNil(model.batteryDetailText)
+        XCTAssertEqual(model.batteryCategory, .unknown)
+        XCTAssertEqual(model.batterySpokenText, "no data")
     }
 
     func testActiveAlarmCodesPublishSortedDistinctAndUpdateWhileAlarmStaysActive() {
@@ -460,7 +537,7 @@ final class ApexPumpScreenModelTests: XCTestCase {
         XCTAssertEqual(harness.model.alarmCount, 1)
     }
 
-    func testBatteryIconAndLowHelpers() {
+    func testBatteryIcon() {
         XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: nil), "questionmark.circle")
         XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 80), "battery.100")
         XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 75), "battery.100")
@@ -472,14 +549,11 @@ final class ApexPumpScreenModelTests: XCTestCase {
         XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 10), "battery.25")
         XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 9), "battery.0")
         XCTAssertEqual(ApexPumpScreenModel.batteryIcon(percent: 5), "battery.0")
-        XCTAssertFalse(ApexPumpScreenModel.batteryIsLow(percent: nil))
-        XCTAssertTrue(ApexPumpScreenModel.batteryIsLow(percent: 10))
-        XCTAssertFalse(ApexPumpScreenModel.batteryIsLow(percent: 11))
     }
 
-    func testIsTempBasalFollowsDeliveryCategory() {
+    func testDeliveryCategoryTracksStateWithSuspendedPrecedence() {
         let harness = screenModelHarness()
-        XCTAssertFalse(harness.model.isTempBasal)
+        XCTAssertEqual(harness.model.deliveryCategory, .active)
 
         func apply(suspended: Bool = false, tbrActive: Bool = false, tbrRate: Double = 0, readAtMs: Int) {
             let status = ApexStatusV1(
@@ -494,10 +568,106 @@ final class ApexPumpScreenModelTests: XCTestCase {
         }
 
         apply(tbrActive: true, tbrRate: 1.2, readAtMs: 2_000)
-        XCTAssertTrue(harness.model.isTempBasal)
+        XCTAssertEqual(harness.model.deliveryCategory, .temporary)
 
-        apply(suspended: true, readAtMs: 3_000)
-        XCTAssertFalse(harness.model.isTempBasal)
+        // Suspended wins over a lingering temporary basal flag from the pump.
+        apply(suspended: true, tbrActive: true, tbrRate: 1.2, readAtMs: 3_000)
+        XCTAssertEqual(harness.model.deliveryCategory, .suspended)
+
+        apply(readAtMs: 4_000)
+        XCTAssertEqual(harness.model.deliveryCategory, .active)
+    }
+
+    func testDeliveryDisplayPinsRatePrecisionBadgesAndSuspendedValue() {
+        let harness = screenModelHarness()
+        defer { harness.model.close() }
+
+        func apply(
+            scheduledBasalRate: Double = 0.65, suspended: Bool = false,
+            tbrActive: Bool = false, tbrRate: Double = 0, readAtMs: Int
+        ) {
+            let status = ApexStatusV1(
+                activeProfileIndex: 0, clockSeconds: 0, reservoirUnits: 161.9, deliveredTodayUnits: 0,
+                lastStop: nil, tbrElapsedMinutes: 0, scheduledBasalRate: scheduledBasalRate, suspended: suspended,
+                locked: false, tbrActive: tbrActive, tbrRate: tbrRate, tbrMode: 0, activeAlarmCodes: [],
+                tbrDurationMinutes: 0, batteryBars: 2
+            )
+            harness.manager.driver.pumpState.applyStatus(status, raw: [], readAtMs: readAtMs, settings: harness.baseSettings)
+            harness.model.open()
+            harness.model.close()
+        }
+
+        // Scheduled basal shows three decimals, matching the pump's 0.025 U/h step and spoken text.
+        XCTAssertEqual(harness.model.deliveryValueText, "0.650 U/h")
+        XCTAssertEqual(harness.model.deliveryBadgeText, "Scheduled")
+        XCTAssertEqual(harness.model.deliverySpokenText, "0.65 units per hour")
+
+        apply(scheduledBasalRate: 0.025, readAtMs: 2_000)
+        XCTAssertEqual(harness.model.deliveryValueText, "0.025 U/h")
+        XCTAssertEqual(harness.model.deliverySpokenText, "0.025 units per hour")
+
+        // Temporary basal keeps the rate as the value and names the mode in the badge.
+        apply(tbrActive: true, tbrRate: 1.25, readAtMs: 3_000)
+        XCTAssertEqual(harness.model.deliveryValueText, "1.250 U/h")
+        XCTAssertEqual(harness.model.deliveryBadgeText, "Temp Basal")
+        XCTAssertEqual(harness.model.deliveryCategory, .temporary)
+        XCTAssertEqual(harness.model.deliverySpokenText, "1.25 units per hour, temporary")
+
+        // A zero temp basal is still a temporary rate of 0.000 U/h, not the suspended display.
+        apply(tbrActive: true, tbrRate: 0, readAtMs: 4_000)
+        XCTAssertEqual(harness.model.deliveryValueText, "0.000 U/h")
+        XCTAssertEqual(harness.model.deliveryBadgeText, "Temp Basal")
+        XCTAssertEqual(harness.model.deliveryCategory, .temporary)
+        XCTAssertEqual(harness.model.deliverySpokenText, "0 units per hour, temporary")
+
+        // Suspended shows 0.000 U/h with the Suspended badge, while VoiceOver says Suspended.
+        apply(scheduledBasalRate: 0.65, suspended: true, readAtMs: 5_000)
+        XCTAssertEqual(harness.model.deliveryValueText, "0.000 U/h")
+        XCTAssertEqual(harness.model.deliveryBadgeText, "Suspended")
+        XCTAssertEqual(harness.model.deliveryCategory, .suspended)
+        XCTAssertEqual(harness.model.deliverySpokenText, "Suspended")
+    }
+
+    func testReservoirDisplayCategoriesAndProgress() {
+        let harness = screenModelHarness()
+        defer { harness.model.close() }
+
+        func apply(units: Double, readAtMs: Int) {
+            let status = ApexStatusV1(
+                activeProfileIndex: 0, clockSeconds: 0, reservoirUnits: units, deliveredTodayUnits: 0,
+                lastStop: nil, tbrElapsedMinutes: 0, scheduledBasalRate: 0.65, suspended: false,
+                locked: false, tbrActive: false, tbrRate: 0, tbrMode: 0, activeAlarmCodes: [],
+                tbrDurationMinutes: 0, batteryBars: 2
+            )
+            harness.manager.driver.pumpState.applyStatus(status, raw: [], readAtMs: readAtMs, settings: harness.baseSettings)
+            harness.model.open()
+            harness.model.close()
+        }
+
+        // Harness baseline: 161.9 U of the assumed 300 U reservoir.
+        XCTAssertEqual(harness.model.reservoirValueText, "161.9 U")
+        XCTAssertEqual(harness.model.reservoirProgress ?? -1, 161.9 / 300, accuracy: 1e-9)
+        XCTAssertEqual(harness.model.reservoirCategory, .normal)
+
+        // The harness low-reservoir setting is 35 U.
+        apply(units: 35, readAtMs: 2_000)
+        XCTAssertEqual(harness.model.reservoirValueText, "35.0 U")
+        XCTAssertEqual(harness.model.reservoirCategory, .low)
+        apply(units: 36, readAtMs: 3_000)
+        XCTAssertEqual(harness.model.reservoirCategory, .normal)
+
+        apply(units: 5, readAtMs: 4_000)
+        XCTAssertEqual(harness.model.reservoirCategory, .critical)
+        apply(units: 0, readAtMs: 5_000)
+        XCTAssertEqual(harness.model.reservoirValueText, "0.0 U")
+        XCTAssertEqual(harness.model.reservoirProgress, 0)
+        XCTAssertEqual(harness.model.reservoirCategory, .empty)
+
+        // The progress fraction is clamped to 1 for an over-capacity reading.
+        apply(units: 350, readAtMs: 6_000)
+        XCTAssertEqual(harness.model.reservoirValueText, "350.0 U")
+        XCTAssertEqual(harness.model.reservoirProgress, 1)
+        XCTAssertEqual(harness.model.reservoirCategory, .normal)
     }
 
     func testControlsStayEnabledWhileSettingsAreBusy() {
