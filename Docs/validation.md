@@ -1,7 +1,7 @@
 # Validation checklist
 
 Use this file for bench and field runs. Copy the run record at the end, fill it in while the run is
-going, and link the finished record from `Docs/status.md`. Do not paste raw logs, serial numbers,
+going, and summarize the finished record in `Docs/status.md`. Do not paste raw logs, serial numbers,
 or passwords into the repository.
 
 ## 1. Automated checks
@@ -28,8 +28,9 @@ separate replay command.
 
 ## 2. Device capture gates
 
-These two checks stayed open after the code merged. Each one closes only with a recorded export
-count from a device build.
+Both checks close only with a recorded export from a device build. The readable APXT check passed
+on the 2026-12-16 export; deep BLE logging passed for short frames, while the full-size frame check
+is still open.
 
 ### Readable APXT trace
 
@@ -95,10 +96,10 @@ Pass conditions:
 
 | Window | Builds | Record |
 | --- | --- | --- |
-| 2026-12-04 … 2026-12-09 | `e7b25bf`, `20b993c`, `219579c`, `961d39d`, `90d956f` | [Seven-day observations](2026-12-09-seven-day-log-observations.md) |
-| 2026-12-07 … 2026-12-14 | `90d956f`, `aa87ff6`, bench `e7b25bf`, `27bdcf0` | [Seven-day observations](2026-12-14-seven-day-log-observations.md) |
+| 2026-12-04 … 2026-12-09 | `e7b25bf`, `20b993c`, `219579c`, `961d39d`, `90d956f` | Seven-day field review, 2026-12-09 (internal working notes) |
+| 2026-12-07 … 2026-12-14 | `90d956f`, `aa87ff6`, bench `e7b25bf`, `27bdcf0` | Seven-day field review, 2026-12-14 (internal working notes) |
 | 2026-12-15 | ApexKit `b50b8cf` bench build | Built for device testing. No run recorded yet. |
-| 2026-12-16 | ApexKit `b50b8cf` bench build | Deep-logging bench session below. Capture works for short frames. Slow-bolus scenario failed on stale speed latch. |
+| 2026-12-16 | ApexKit `b50b8cf` bench build | Deep-logging bench session below. Readable APXT capture passed; deep logging passed for short frames. Slow-bolus scenario failed on stale speed latch. |
 | 2026-12-17 | ApexKit `0a1307d` bench build (bolus-latch + onboarding) | Onboarding and bolus-latch bench session below. Working overall; three UI/state defects found, fixed in `6f5a069` and Trio harness `0f011bdd4`, not yet rebuilt. |
 
 ### 2026-12-17 onboarding and bolus-latch bench session
@@ -116,8 +117,8 @@ Pass conditions:
 - Settings: heartbeat period and pump settings were written from the pump screen at the start of the window. One settings write (`control_0x32`) completed at 18:30:21.
 - Lock: the pump was locked on the pump, then a 0.1 U bolus was ordered at 18:34:18. The driver sent the command from the previous picture, the pump rejected `0x12`, and the bolus was reported not started. The pump screen showed no alarm block for the lock; the lock state only becomes visible after the next picture.
 - Bolus speed: speed was changed to slow on the pump after the 18:36:07 picture. A 0.1 U order at 18:36:42 was timed at normal speed, live progress ended after 8.8 s at a reported 0.025 U, and slow progress frames continued to 18:37:03. Reconciliation at 18:38:09 accounted the full ordered 0.1 U from the pump journal/statistics. A following 0.1 U order at normal speed completed in 4.5 s with 4 progress frames.
-- Result: incomplete. Capture gates pass for the frames observed. The external-change scenario fails until the speed/blocker latch is refreshed at bolus start and the completion deadline tolerates late progress frames.
-- Update: the fresh latch and deadline extension landed in `cec49a2`/`a8c9eb6` with seam and command tests (586 SwiftPM, 91 ApexKitTests green). The external-change scenario still needs its device re-run to close.
+- Result: incomplete. Readable APXT capture passed. Deep logging passed for short frames (largest frame 96 bytes; long-frame truncation not exercised). The external-change scenario failed; the fix landed in `cec49a2`/`a8c9eb6` (see Update below), and the device re-run is pending.
+- Update: the fresh latch and deadline extension landed in `cec49a2`/`a8c9eb6` with seam and command tests (586 SwiftPM, 91 ApexKitTests green at the time). The external-change scenario still needs its device re-run to close.
 
 ## Run record template
 

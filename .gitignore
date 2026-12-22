@@ -6,9 +6,11 @@ DerivedData/
 *.xcworkspace/xcuserdata/
 *.xcuserstate
 
-# Local design and plan documents for the suspend/resume work
-docs/superpowers/specs/2026-12-04-suspend-resume-design.md
-docs/superpowers/plans/2026-12-04-suspend-resume.md
-
-# Internal working specs and plans — kept locally, not published
-Docs/superpowers/
+# Internal working docs, reports, and specs — kept locally, not published
+.superpowers/
+Docs/*
+!Docs/roadmap.md
+!Docs/status.md
+!Docs/validation.md
+!Docs/screenshots/
+docs/superpowers/

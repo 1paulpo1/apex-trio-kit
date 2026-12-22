@@ -119,15 +119,20 @@ struct ApexPumpScreen: View {
 
     @ViewBuilder
     private var pumpImage: some View {
-        if let image = UIImage(named: "apex-pump", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil) {
+        if let image = UIImage(named: "apex-pump-status", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil) {
             HStack {
                 Spacer()
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: 100)
-                    .padding(.vertical, 8)
-                    .accessibilityHidden(true)
+                ZStack {
+                    Circle()
+                        .fill(Color(.systemGray5))
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(14)
+                }
+                .frame(width: 130, height: 130)
+                .clipShape(Circle())
+                .accessibilityHidden(true)
                 Spacer()
             }
         }
@@ -298,7 +303,7 @@ struct ApexPumpScreen: View {
         case .uninitialized: return "questionmark.circle"
         case .suspended:     return "pause.circle.fill"
         case .temporary:     return "clock.arrow.circlepath"
-        case .active:        return "arrow.right.circle.fill"
+        case .active:        return "arrow.right.square.fill"
         }
     }
 
@@ -306,8 +311,8 @@ struct ApexPumpScreen: View {
         switch category {
         case .uninitialized: return .secondary
         case .suspended:     return .orange
-        case .temporary:     return .blue
-        case .active:        return .green
+        case .temporary:     return .accentColor
+        case .active:        return .accentColor
         }
     }
 
@@ -321,7 +326,7 @@ struct ApexPumpScreen: View {
     private func reservoirTint(_ category: ApexPumpScreenModel.ReservoirCategory) -> Color {
         switch category {
         case .unknown:          return .secondary
-        case .normal:           return .blue
+        case .normal:           return .accentColor
         case .low:              return .orange
         case .critical, .empty: return .red
         }
@@ -330,7 +335,7 @@ struct ApexPumpScreen: View {
     private func batteryTint(_ category: ApexPumpScreenModel.BatteryCategory) -> Color {
         switch category {
         case .unknown:  return .secondary
-        case .normal:   return .secondary
+        case .normal:   return .green
         case .low:      return .orange
         case .critical: return .red
         }
@@ -395,18 +400,14 @@ struct ApexPumpScreen: View {
 
     private var manageSection: some View {
         Section(
-            header: Text("Manage"),
-            footer: Text(String(
-                localized: "Suspending stops all insulin until you resume it. The app does not restart delivery on its own.",
-                comment: "Apex pump screen footer explaining indefinite suspend"
-            ))
+            header: Text("Manage")
         ) {
             if model.isSuspended {
                 Button {
                     askResume = true
                 } label: {
                     actionLabel(
-                        String(localized: "Resume Delivery", comment: "Apex button that starts insulin delivery again"),
+                        String(localized: "Resume delivery", comment: "Apex button that starts insulin delivery again"),
                         busy: model.actionBusy ? model.actionName ?? String(
                             localized: "Resuming delivery", comment: "Apex spinner label while a resume is confirmed"
                         ) : nil
@@ -417,7 +418,7 @@ struct ApexPumpScreen: View {
                     Text(String(localized: "Resume insulin delivery?", comment: "Apex confirmation title before resuming delivery")),
                     isPresented: $askResume
                 ) {
-                    Button(String(localized: "Resume Delivery", comment: "Apex confirmation button that starts insulin delivery")) {
+                    Button(String(localized: "Resume delivery", comment: "Apex confirmation button that starts insulin delivery")) {
                         model.resume()
                     }
                     Button(String(localized: "Cancel", comment: "Apex confirmation alert cancel button"), role: .cancel) {}
@@ -428,11 +429,11 @@ struct ApexPumpScreen: View {
                     ))
                 }
             } else {
-                Button(role: .destructive) {
+                Button {
                     askSuspend = true
                 } label: {
                     actionLabel(
-                        String(localized: "Suspend Delivery", comment: "Apex button that stops all insulin delivery"),
+                        String(localized: "Suspend delivery", comment: "Apex button that stops all insulin delivery"),
                         busy: model.actionBusy ? model.actionName ?? String(
                             localized: "Suspending delivery", comment: "Apex spinner label while a suspend is confirmed"
                         ) : nil
@@ -443,7 +444,7 @@ struct ApexPumpScreen: View {
                     Text(String(localized: "Suspend insulin delivery?", comment: "Apex confirmation title before stopping delivery")),
                     isPresented: $askSuspend
                 ) {
-                    Button(String(localized: "Suspend Delivery", comment: "Apex confirmation button that stops all insulin delivery"), role: .destructive) {
+                    Button(String(localized: "Suspend delivery", comment: "Apex confirmation button that stops all insulin delivery"), role: .destructive) {
                         model.suspend()
                     }
                     Button(String(localized: "Cancel", comment: "Apex confirmation alert cancel button"), role: .cancel) {}
@@ -471,9 +472,7 @@ struct ApexPumpScreen: View {
     // MARK: - Danger zone
 
     private var dangerSection: some View {
-        Section(
-            header: Text(String(localized: "Danger zone", comment: "Apex pump screen section header for destructive pump actions"))
-        ) {
+        Section {
             Button(role: .destructive) {
                 askRemove = true
             } label: {
@@ -636,14 +635,15 @@ private enum ApexPumpPreview {
         tbrActive: Bool = false,
         tbrRate: Double = 0,
         initialized: Bool = true,
-        reservoirUnits: Double = 161.9,
+        reservoirUnits: Double = 221.9,
         scheduledBasalRate: Double = 0.65,
         batteryVolts: Double? = 1.38,
         batteryBars: Int = 2,
         activeAlarmCodes: [Int] = [],
         locked: Bool = false,
         heartbeatPeriod: Int = 5,
-        lastConnectionAgeSeconds: Int = 0
+        lastConnectionAgeSeconds: Int = 0,
+        linkConnected: Bool = true
     ) -> ApexPumpScreenModel {
         var state = ApexManagerState()
         state.serialNumber = "12345678"
@@ -698,7 +698,10 @@ private enum ApexPumpPreview {
                 )
             }
         }
-        return ApexPumpScreenModel(manager)
+        return ApexPumpScreenModel(
+            manager,
+            linkStateOverride: initialized ? (connected: linkConnected, connecting: false) : nil
+        )
     }
 }
 

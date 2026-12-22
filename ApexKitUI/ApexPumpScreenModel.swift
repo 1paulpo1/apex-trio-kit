@@ -103,6 +103,9 @@ final class ApexPumpScreenModel: ObservableObject {
     @Published var settingsError: String?
 
     private let pumpManager: ApexPumpManager
+    /// Seam for previews: the canvas has no Bluetooth link, so previews supply the link state the
+    /// connection tile and details row show. Nil reads the real link.
+    private let linkStateOverride: (connected: Bool, connecting: Bool)?
     private var timer: Timer?
     private var openCount = 0
 
@@ -129,8 +132,9 @@ final class ApexPumpScreenModel: ObservableObject {
     /// in-flight and queued changes applied, so the pickers never snap back.
     private var pendingSettingsOverlay: ApexSettings?
 
-    init(_ pumpManager: ApexPumpManager) {
+    init(_ pumpManager: ApexPumpManager, linkStateOverride: (connected: Bool, connecting: Bool)? = nil) {
         self.pumpManager = pumpManager
+        self.linkStateOverride = linkStateOverride
         settingsWriter = { change, completion in
             pumpManager.driver.changeSettings(change, completion: completion)
         }
@@ -297,12 +301,18 @@ final class ApexPumpScreenModel: ObservableObject {
             ? max(0, Date().timeIntervalSince1970 - Double(pump.lastConnection) / 1_000)
             : nil
         let summary = Self.connectionSummary(
-            linkConnected: pumpManager.link.isConnected,
-            linkConnecting: pumpManager.link.isConnecting,
+            linkConnected: linkStateOverride?.connected ?? pumpManager.link.isConnected,
+            linkConnecting: linkStateOverride?.connecting ?? pumpManager.link.isConnecting,
             initialized: pump.isInitialized,
             stale: pumpManager.pumpDataIsStale,
             ageSeconds: ageSeconds
         )
+        let linkLabel: String
+        if let override = linkStateOverride {
+            linkLabel = override.connected ? "ready" : (override.connecting ? "connecting" : "idle")
+        } else {
+            linkLabel = "\(pumpManager.link.state)"
+        }
         let newConnectionValueText = summary.statusText
         let newConnectionDetailText = summary.detailText
         let newConnectionCategory = summary.category
@@ -320,7 +330,7 @@ final class ApexPumpScreenModel: ObservableObject {
             pumpNow.append(Line(name: "Firmware", value: version.firmwareText))
             pumpNow.append(Line(name: "Protocol", value: version.protocolText + (version.supported ? "" : ", not supported")))
         }
-        pumpNow.append(Line(name: "Link", value: "\(pumpManager.link.state)"))
+        pumpNow.append(Line(name: "Link", value: linkLabel))
         pumpNow.append(Line(name: "Last answer", value: Self.time(pump.lastConnection)))
         pumpNow.append(Line(name: "Last heartbeat", value: Self.time(pump.lastHeartbeatAtMs)))
 

@@ -134,13 +134,13 @@ struct ApexOnboardingView: View {
     private var introScreen: some View {
         Form {
             Section {
-                if let image = UIImage(named: "apex-pump", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil) {
+                if let image = UIImage(named: "apex-pump-onboarding", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil) {
                     HStack {
                         Spacer()
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFit()
-                            .frame(height: 120)
+                            .frame(height: 140)
                             .accessibilityHidden(true)
                         Spacer()
                     }
@@ -190,13 +190,13 @@ struct ApexOnboardingView: View {
                     comment: "Apex pairing guidance pointing at the example status screen showing the serial and password"
                 ))
             ) {
-                if let image = UIImage(named: "apex-pump-status", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil) {
+                if let image = UIImage(named: "apex-pump-sn-bp", in: Bundle(for: ApexPumpManager.self), compatibleWith: nil) {
                     HStack {
                         Spacer()
                         Image(uiImage: image)
                             .resizable()
                             .scaledToFit()
-                            .frame(height: 150)
+                            .frame(height: 120)
                             .accessibilityLabel(String(
                                 localized: "Example pump status screen showing S/N 12345678 and B/P 987654.",
                                 comment: "Apex pairing accessibility label for the example status screen image"
@@ -284,8 +284,12 @@ struct ApexOnboardingView: View {
         ) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(model.foundPumpName ?? "")
-                        .monospacedDigit()
+                    HStack {
+                        Text(model.foundPumpName ?? "")
+                            .monospacedDigit()
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    }
                     if let signal = model.foundSignal {
                         secondaryCaption(String(
                             localized: "\(signal) dBm",

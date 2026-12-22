@@ -405,6 +405,30 @@ final class ApexPumpScreenModelTests: XCTestCase {
         XCTAssertNil(harness.model.connectionDetailText)
     }
 
+    func testPreviewLinkStateOverrideShowsConnectedWithoutBluetooth() {
+        let harness = screenModelHarness()
+        defer { harness.model.close() }
+        XCTAssertEqual(harness.model.connectionCategory, .notConnected)
+
+        let nowMs = Int(Date().timeIntervalSince1970 * 1_000)
+        let status = ApexStatusV1(
+            activeProfileIndex: 0, clockSeconds: 0, reservoirUnits: 161.9, deliveredTodayUnits: 0,
+            lastStop: nil, tbrElapsedMinutes: 0, scheduledBasalRate: 0.65, suspended: false,
+            locked: false, tbrActive: false, tbrRate: 0, tbrMode: 0, activeAlarmCodes: [],
+            tbrDurationMinutes: 0, batteryBars: 2
+        )
+        harness.manager.driver.pumpState.applyStatus(status, raw: [], readAtMs: nowMs, settings: harness.baseSettings)
+        let model = ApexPumpScreenModel(
+            harness.manager,
+            linkStateOverride: (connected: true, connecting: false)
+        )
+        defer { model.close() }
+
+        XCTAssertEqual(model.connectionCategory, .updated)
+        XCTAssertEqual(model.connectionValueText, "Connected")
+        XCTAssertEqual(model.pumpLines.first { $0.name == "Link" }?.value, "ready")
+    }
+
     func testAlarmCountPublishesActiveCodeCount() {
         let harness = screenModelHarness()
         XCTAssertFalse(harness.model.hasAlarm)
