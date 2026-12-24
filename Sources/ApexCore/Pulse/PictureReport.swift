@@ -7,10 +7,11 @@ public final class PictureReport {
     private let pumpClock: ApexPumpClock
     private let history: HostHistory
     private let trace: ApexTrace
+    private let pumpAlarm: PumpAlarm
 
     public init(
         _ log: ApexLog, _ store: ApexStore, _ pumpState: ApexPumpState, _ pumpClock: ApexPumpClock,
-        _ history: HostHistory, _ trace: ApexTrace
+        _ history: HostHistory, _ trace: ApexTrace, _ pumpAlarm: PumpAlarm
     ) {
         self.log = log
         self.store = store
@@ -18,6 +19,7 @@ public final class PictureReport {
         self.pumpClock = pumpClock
         self.history = history
         self.trace = trace
+        self.pumpAlarm = pumpAlarm
     }
 
     /// The few numbers the screen shows of the picture; `reconciled` false: no comparison of the day.
@@ -52,9 +54,10 @@ public final class PictureReport {
         return BolusCells(store, serial).keptFrames()?.first.flatMap { ApexBolusRecord.decode(ApexResponseFrame($0)) }
     }
 
-    /// One line of the log and of the trace: what the picture holds.
+    /// One line of the log and of the trace: what the picture holds; the pump's alarm is told to the user, see `PumpAlarm`.
     public func describe(_ picture: PumpPicture) {
         let card = picture.status
+        pumpAlarm.seen(card.activeAlarmCodes)
         let today = picture.days.answer.entries.first?.record
         let boluses = picture.boluses?.answer
         let topBolus = boluses?.entries.first?.record

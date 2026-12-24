@@ -133,6 +133,12 @@ final class FakeHistory: HostHistory {
         return true
     }
 
+    /// The suspension row that runs in the app, and the answer to whether it holds a refill.
+    var suspension: SuspendRow.Open?
+    var refillHeld = true
+
+    func openSuspension(serial: String, atMs: Int) -> SuspendRow.Open? { suspension }
+    func holdsRefill(_ refill: HostWrite.Refill) -> Bool { refillHeld }
     func midnightMs(before atMs: Int) -> Int { midnight }
 }
 

@@ -86,6 +86,7 @@ final class ApexAlerts: ApexNotifier {
         case .limitsBelowHost: return "Apex: the pump's limits are too low"
         case .passwordRefused: return "Apex: the pump refused the password"
         case .pumpSettings: return "Apex: pump settings"
+        case .pumpAlarm: return "Apex: pump alarm"
         case .versionUnread: return "Apex: the pump's version was not read"
         }
     }

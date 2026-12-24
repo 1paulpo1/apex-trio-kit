@@ -54,7 +54,7 @@ final class ApexPumpScreenModel: ObservableObject {
             if pump.suspended { now.append(Line(name: "Delivery", value: "stopped")) }
             if pump.locked { now.append(Line(name: "Keypad", value: "locked")) }
             if !pump.activeAlarmCodes.isEmpty {
-                now.append(Line(name: "Alarms", value: pump.activeAlarmCodes.map { String($0) }.joined(separator: ", ")))
+                now.append(Line(name: "Alarms", value: PumpAlarm.names(pump.activeAlarmCodes)))
             }
         }
         if let battery = pump.batteryPercent { now.append(Line(name: "Battery", value: "\(battery) %")) }

@@ -102,6 +102,9 @@ public enum ApexProtocol {
         /// Every day the pump holds; with `groupQuery`.
         public static let dailyStats: UInt8 = 0x06
 
+        /// Every refill the pump holds; with `groupQuery`.
+        public static let refillHistory: UInt8 = 0x04
+
         /// The newest days, ten at most, answered under this object; with `groupControl` and `parameterLatest`.
         public static let latestDailyStats: UInt8 = 0x26
     }

@@ -7,7 +7,8 @@
 /// 2. The rest of the picture, see `PictureReader`. The journals are read only when the objects before
 ///    them show something new, and always at the first reconciliation since the app started.
 /// 3. The reconciliation, see `Reconciliation`: the picture against the status kept at the last one
-///    that succeeded. Then the pump's maximum bolus and basal are made the app's, see `ApexLimits`.
+///    that succeeded. Then the pump's maximum bolus and basal are made the app's, see `ApexLimits`, and,
+///    after a reconciliation that succeeded, the refill journal is read when it is due, see `RefillJournal`.
 /// 4. The clock, when it is due, see `ApexPumpClock.writeIfDue`. A write closes a period. So when the
 ///    clock is due, step 2 reads every object, the journals too, and the clock is written only when
 ///    step 3 succeeded. Else it waits for the next heartbeat. Nothing of this runs before the first
@@ -31,12 +32,14 @@ public final class HeartbeatTick {
     private let report: PictureReport
     private let codeFault: CodeFault
     private let startTries: StartTries
+    private let refillJournal: RefillJournal
     private let time: ApexTime
 
     public init(
         _ log: ApexLog, _ reader: PictureReader, _ grid: HeartbeatGrid, _ manager: ApexManager, _ pumpState: ApexPumpState,
         _ pumpClock: ApexPumpClock, _ reconciliation: Reconciliation, _ tbrCommand: TbrCommand, _ limits: ApexLimits,
-        _ report: PictureReport, _ codeFault: CodeFault, _ startTries: StartTries, _ time: ApexTime
+        _ report: PictureReport, _ codeFault: CodeFault, _ startTries: StartTries,
+        _ refillJournal: RefillJournal, _ time: ApexTime
     ) {
         self.log = log
         self.reader = reader
@@ -50,6 +53,7 @@ public final class HeartbeatTick {
         self.report = report
         self.codeFault = codeFault
         self.startTries = startTries
+        self.refillJournal = refillJournal
         self.time = time
     }
 
@@ -91,6 +95,7 @@ public final class HeartbeatTick {
         return codeFault.guarded(broken: true, picture: { picture }) {
             guard let result = try reconcile(atMs: heartbeatAtMs, serial, card, readAll, offsetMs: offsetMs, heartbeat: true) else { return false }
             limits.onHeartbeat(serial, result.picture.status)
+            if result.succeeded { readRefills(serial, result.picture, offsetMs: offsetMs) }
             if let clockDue {
                 if result.succeeded {
                     writeClockIfDue(serial)
@@ -121,8 +126,17 @@ public final class HeartbeatTick {
         guard let card = reconciliation.quietStatus(serial, first) else { return false }
         let offsetMs = pumpClock.offsetMs(serial)
         return codeFault.guarded(broken: false, picture: { picture }) {
-            try reconcile(atMs: time.nowMs(), serial, card, .start, offsetMs: offsetMs, heartbeat: false)?.succeeded == true
+            guard let result = try reconcile(atMs: time.nowMs(), serial, card, .start, offsetMs: offsetMs, heartbeat: false),
+                  result.succeeded else { return false }
+            readRefills(serial, result.picture, offsetMs: offsetMs)
+            return true
         }
+    }
+
+    private func readRefills(_ serial: String, _ picture: PumpPicture, offsetMs: Int) {
+        refillJournal.onHeartbeat(
+            serial, nowMs: picture.heartbeatAtMs, reservoirUnits: picture.status.reservoirUnits, offsetMs: offsetMs
+        )
     }
 
     /// The one step of the heartbeat and of the start: the rest of the picture after `card`, read as `readAll`

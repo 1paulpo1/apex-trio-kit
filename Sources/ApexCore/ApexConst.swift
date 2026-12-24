@@ -16,6 +16,12 @@ public enum ApexConst {
     /// from making one.
     public static let refillMinUnits = 5.0
 
+    /// The refill journal is read once in each half hour of the clock, see `RefillJournal`.
+    public static let refillReadEveryMs = 30 * 60_000
+
+    /// How long after a growth of the reservoir the refill journal is read at every heartbeat, waiting for its record.
+    public static let refillWatchMs = 30 * 60_000
+
     /// The period of the heartbeat until the user chooses another, minutes.
     public static let heartbeatPeriodDefault = 5
 

@@ -24,6 +24,7 @@ public final class Reconciliation {
     private let bolusReconciliation: BolusReconciliation
     private let tbrReconciliation: TbrReconciliation
     private let periodKeeper: BasalPeriodKeeper
+    private let suspendRow: SuspendRow
     private let runningBolus: RunningBolus
     private let carrier: HostCarrier
     private let preferences: ApexPreferences
@@ -31,7 +32,7 @@ public final class Reconciliation {
 
     public init(
         _ log: ApexLog, _ store: ApexStore, _ bolusReconciliation: BolusReconciliation, _ tbrReconciliation: TbrReconciliation,
-        _ periodKeeper: BasalPeriodKeeper, _ runningBolus: RunningBolus, _ carrier: HostCarrier,
+        _ periodKeeper: BasalPeriodKeeper, _ suspendRow: SuspendRow, _ runningBolus: RunningBolus, _ carrier: HostCarrier,
         _ preferences: ApexPreferences, _ trace: ApexTrace
     ) {
         self.log = log
@@ -39,6 +40,7 @@ public final class Reconciliation {
         self.bolusReconciliation = bolusReconciliation
         self.tbrReconciliation = tbrReconciliation
         self.periodKeeper = periodKeeper
+        self.suspendRow = suspendRow
         self.runningBolus = runningBolus
         self.carrier = carrier
         self.preferences = preferences
@@ -86,8 +88,9 @@ public final class Reconciliation {
         // The statistics are what everything is held against, and they show every step the motor gave today:
         // an answer with no day is not what the pump holds. Nothing is settled, the next heartbeat reads again.
         if picture.days.answer.entries.isEmpty { return notReconciled(picture, "statistics_no_day") }
-        // Before the status is kept below: the refill is told once, whether the journal settles or not.
-        let refill = refillWrite(serial, picture)
+        // The settling below keeps the status read now: what is held against the one before takes it here.
+        let before = TbrReconciliation.lastOf(store, serial)
+        markGrowth(serial, picture, before: before)
         if picture.start { dropClockLogAhead(serial) }
         var checked: BolusReconciliation.Settled?
         if let boluses = picture.boluses {
@@ -99,11 +102,14 @@ public final class Reconciliation {
         tbrReconciliation.settle(
             serial, picture.status, facts: picture.tbr, offsetMs: offsetMs, boundMs: ApexClock.minuteStart(picture.heartbeatAtMs)
         )
-        if picture.boluses != nil && checked == nil { return notReconciled(picture, "journal_not_settled", told: refill) }
+        if picture.boluses != nil && checked == nil { return notReconciled(picture, "journal_not_settled") }
         StatisticsDays(store, serial).keepReconciled(picture.days.answer, readAtMs: picture.readAtMs, closedToo: picture.start)
-        if withPeriod { periodKeeper.onHeartbeat(serial, picture) }
+        if withPeriod {
+            periodKeeper.onHeartbeat(serial, picture)
+            suspendRow.onHeartbeat(serial, picture.status, markMs: ApexClock.minuteStart(picture.heartbeatAtMs), before: before)
+        }
         trace.event(.state, "reconciliation", ["state": "succeeded", "at": picture.heartbeatAtMs])
-        return Result(picture: picture, succeeded: true, told: refill + (checked?.told ?? []))
+        return Result(picture: picture, succeeded: true, told: checked?.told ?? [])
     }
 
     /// At the start: no line of the clock log may have counted more bolus records than the driver, see `ApexClock.dropLogAhead`.
@@ -115,21 +121,22 @@ public final class Reconciliation {
         trace.event(.state, "clock_log_ahead", ["dropped": dropped, "topSeq": topSeq])
     }
 
-    private func notReconciled(_ picture: PumpPicture, _ why: String, told: [HostWrite] = []) -> Result {
+    private func notReconciled(_ picture: PumpPicture, _ why: String) -> Result {
         log.info("Apex: no reconciliation at the heartbeat of \(picture.heartbeatAtMs), \(why): the status is not kept, the next one compares with the same status")
         trace.event(.state, "reconciliation", ["state": "none", "why": why, "at": picture.heartbeatAtMs])
-        return Result(picture: picture, succeeded: false, told: told)
+        return Result(picture: picture, succeeded: false)
     }
 
-    /// The insulin change, when the reservoir grew by `ApexConst.refillMinUnits` or more since the status kept.
-    /// The pump only takes insulin out, and a refill is done on the pump alone: the growth is all the driver sees
-    /// of it, at this heartbeat. Only when the user turned it on.
-    private func refillWrite(_ serial: String, _ picture: PumpPicture) -> [HostWrite] {
-        if !preferences.refillEvent { return [] }
-        guard let before = TbrReconciliation.lastOf(store, serial)?.status.reservoirUnits else { return [] }
-        let now = picture.status.status.reservoirUnits
-        if now - before < ApexConst.refillMinUnits { return [] }
-        return [.refill(HostWrite.Refill(atMs: picture.heartbeatAtMs, fromUnits: before, toUnits: now))]
+    /// The reservoir grew by `ApexConst.refillMinUnits` or more since the status `before`: the pump only takes insulin
+    /// out, so it was refilled. The refill journal is read at every heartbeat now, for its record, see
+    /// `RefillJournal`. Only when the user turned it on.
+    private func markGrowth(_ serial: String, _ picture: PumpPicture, before: TbrReconciliation.Reconciled?) {
+        guard preferences.refillEvent, let before else { return }
+        let was = before.status.reservoirUnits
+        let now = picture.status.reservoirUnits
+        if now - was < ApexConst.refillMinUnits { return }
+        log.info("Apex: the reservoir grew from \(was) U to \(now) U, the refill journal is read at every heartbeat now")
+        RefillJournal.markGrowth(store, serial, sinceMs: before.atMs, grewAtMs: picture.heartbeatAtMs)
     }
 
     /// True when a status is kept to compare with: a day of the statistics.

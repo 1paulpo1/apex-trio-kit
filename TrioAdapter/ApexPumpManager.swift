@@ -133,6 +133,7 @@ final class ApexPumpManager: DeviceManager {
         watch = nil
         link.release("pump removed")
         store.forgetPump(settings.state.serialNumber)
+        driver.pumpAlarm.forget()
         settings.update { state in
             state.onboarded = false
             state.rows = []

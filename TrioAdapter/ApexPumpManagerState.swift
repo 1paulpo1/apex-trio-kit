@@ -22,6 +22,8 @@ struct ApexManagerState: Codable, Equatable {
         var startMs: Int
         var rate: Double
         var endMs: Int
+        /// The driver's number of the row when it is the row of a pump that gives nothing, see `SuspendRow`; else nil.
+        var suspensionId: Int?
     }
 
     var serialNumber = ""
@@ -38,6 +40,10 @@ struct ApexManagerState: Codable, Equatable {
     var onboarded = false
     var rows: [Row] = []
     var runningTbr: RunningTbr?
+
+    /// The last reservoir change and the last cannula change handed to the app.
+    var reservoirChangedAtMs: Int?
+    var cannulaChangedAtMs: Int?
 
     /// The bolus account could not be settled: no insulin command goes until the user has read the alert.
     var accountOpen = false
@@ -98,8 +104,8 @@ final class ApexManagerSettings: ApexPreferences {
     /// The basal is written as the commands ordered it: the app does not let a pump take rows out again.
     var exactBasal: String { ExactBasalMode.off.rawValue }
 
-    /// A refill is not told to the app: the reservoir value is.
-    var refillEvent: Bool { false }
+    /// The reservoir and cannula changes are told to the app.
+    var refillEvent: Bool { true }
 
     var alarmDuration: Int {
         get { state.alarmDuration }

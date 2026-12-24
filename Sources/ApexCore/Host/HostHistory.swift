@@ -37,6 +37,12 @@ public protocol HostHistory: AnyObject {
     /// The pump ended its temporary basal at `endAtMs`: the running row is cut there. True when a row was cut.
     func tbrStopped(serial: String, endAtMs: Int) -> Bool
 
+    /// The suspension row of this pump that runs in the app at `atMs`, see `SuspendRow`; nil when none does.
+    func openSuspension(serial: String, atMs: Int) -> SuspendRow.Open?
+
+    /// Whether the app holds a change of the kind of `refill` at its time or later.
+    func holdsRefill(_ refill: HostWrite.Refill) -> Bool
+
     /// The phone's midnight before `atMs`, UTC milliseconds.
     func midnightMs(before atMs: Int) -> Int
 }

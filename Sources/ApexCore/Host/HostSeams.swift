@@ -62,7 +62,7 @@ public protocol ApexPreferences: AnyObject {
     /// How the basal is recorded, see `ExactBasalMode`: "off" or "heartbeat".
     var exactBasal: String { get }
 
-    /// Whether a growth of the reservoir is written as an insulin change.
+    /// Whether the reservoir and cannula changes of the pump are told to the app, see `RefillJournal`.
     var refillEvent: Bool { get }
 
     /// The most the user allows as one bolus, U, and as a basal rate, U/h, in the host app.
@@ -87,6 +87,8 @@ public enum ApexAlert: String, CaseIterable {
     case passwordRefused
     /// What came of a write of the pump's settings: the setup for the app, the limits, the password.
     case pumpSettings
+    /// The pump has an alarm the user must clear on the pump, see `PumpAlarm`.
+    case pumpAlarm
     /// The firmware version of the pump could not be read.
     case versionUnread
 }

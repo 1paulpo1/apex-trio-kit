@@ -33,6 +33,9 @@ public enum HostWrite: Equatable {
     /// The type of an ordinary bolus row and of an ordinary temporary basal row.
     public static let normal = "NORMAL"
 
+    /// The type of the temporary basal row of a pump that gives nothing, see `SuspendRow`.
+    public static let suspension = "PUMP_SUSPEND"
+
     /// One bolus row, final. `type` is the bolus type by name: NORMAL, SMB or PRIMING. `pumpId` is the
     /// key of the pump's record; nil for a bolus of ours that has none. `tempId` names the row written
     /// when the pump accepted our bolus, see `EarlyBolus`: that row is set to this one; nil for a bolus of
@@ -71,7 +74,7 @@ public enum HostWrite: Equatable {
     }
 
     /// One temporary basal row, or a change of one with the same `pumpId`. `rate` is U/h when
-    /// `isAbsolute`, else percent. `type` is the temporary basal type by name, `normal`.
+    /// `isAbsolute`, else percent. `type` is the temporary basal type by name, `normal` or `suspension`.
     public struct Tbr: Equatable {
 
         public var pumpId: Int
@@ -117,17 +120,19 @@ public enum HostWrite: Equatable {
         }
     }
 
-    /// The reservoir was refilled: it held `fromUnits` at the status kept and holds `toUnits` at `atMs`.
+    /// A refill the pump recorded at `atMs`, `units` primed: a filled cannula when `cannula`, else a new reservoir
+    /// with its tubing. The same one is handed out again at every read of the journal: the app writes it only when
+    /// it is later than the last change of its kind.
     public struct Refill: Equatable {
 
         public var atMs: Int
-        public var fromUnits: Double
-        public var toUnits: Double
+        public var cannula: Bool
+        public var units: Double
 
-        public init(atMs: Int, fromUnits: Double, toUnits: Double) {
+        public init(atMs: Int, cannula: Bool, units: Double) {
             self.atMs = atMs
-            self.fromUnits = fromUnits
-            self.toUnits = toUnits
+            self.cannula = cannula
+            self.units = units
         }
     }
 

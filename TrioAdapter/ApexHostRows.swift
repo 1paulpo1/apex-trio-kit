@@ -46,7 +46,7 @@ final class ApexHostRows: HostCarrier, HostHistory {
         case let .tbr(row): tbr(row)
         case let .stopTbr(stop): _ = tbrStopped(serial: serial, endAtMs: stop.endMs)
         case let .notice(notice): onNotice?(notice)
-        case .refill: break
+        case let .refill(refill): self.refill(refill)
         case .openLoop: onOpenLoop?()
         }
     }
@@ -101,12 +101,41 @@ final class ApexHostRows: HostCarrier, HostHistory {
         return NewPumpEvent(date: start, dose: dose, raw: raw, title: "Apex bolus", type: .bolus)
     }
 
+    // Reservoir and cannula changes
+
+    /// A new reservoir is a rewind of the pump for the app, a filled cannula a change of the infusion set.
+    private func refill(_ refill: HostWrite.Refill) {
+        if holdsRefill(refill) { return }
+        settings.update { state in
+            if refill.cannula { state.cannulaChangedAtMs = refill.atMs } else { state.reservoirChangedAtMs = refill.atMs }
+        }
+        let date = Self.date(refill.atMs)
+        if refill.cannula {
+            emit?([NewPumpEvent(
+                date: date, dose: nil, raw: Data("apex-cannula-\(refill.atMs)".utf8), title: "Apex cannula fill \(refill.units) U",
+                type: .replaceComponent(componentType: .infusionSet)
+            )])
+        } else {
+            emit?([NewPumpEvent(
+                date: date, dose: nil, raw: Data("apex-reservoir-\(refill.atMs)".utf8),
+                title: "Apex new reservoir, tubing \(refill.units) U", type: .rewind
+            )])
+        }
+    }
+
+    func holdsRefill(_ refill: HostWrite.Refill) -> Bool {
+        let state = settings.state
+        guard let last = refill.cannula ? state.cannulaChangedAtMs : state.reservoirChangedAtMs else { return false }
+        return last >= refill.atMs
+    }
+
     // Temporary basal rows
 
     private func tbr(_ row: HostWrite.Tbr) {
         let rate = row.isAbsolute ? row.rate : scheduledRate() * row.rate / 100.0
         let new = ApexManagerState.RunningTbr(
-            syncId: "apex-tbr-p\(row.pumpId)", startMs: row.startMs, rate: rate, endMs: row.startMs + row.durationMs
+            syncId: "apex-tbr-p\(row.pumpId)", startMs: row.startMs, rate: rate, endMs: row.startMs + row.durationMs,
+            suspensionId: row.type == HostWrite.suspension ? row.pumpId : nil
         )
         if running?.syncId == new.syncId {
             settings.update { $0.runningTbr = new }
@@ -180,6 +209,11 @@ final class ApexHostRows: HostCarrier, HostHistory {
     }
 
     // What the driver asks of the app's history
+
+    func openSuspension(serial: String, atMs: Int) -> SuspendRow.Open? {
+        guard let row = running, let pumpId = row.suspensionId, row.startMs <= atMs, row.endMs > atMs else { return nil }
+        return SuspendRow.Open(pumpId: pumpId, startMs: row.startMs)
+    }
 
     func insulinActsMs() -> Int? { nil }
 

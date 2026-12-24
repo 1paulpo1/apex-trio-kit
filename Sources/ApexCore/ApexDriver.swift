@@ -24,6 +24,7 @@ public final class ApexDriver {
     public let heartbeatOverdue: HeartbeatOverdue
     public let linkSetup: LinkSetup
     public let bolusCommand: BolusCommand
+    public let pumpAlarm: PumpAlarm
 
     private let link: ApexLink
     private let notifier: ApexNotifier
@@ -64,14 +65,20 @@ public final class ApexDriver {
         )
         let runningBolus = RunningBolus(log, manager, bolusDelivery, trace, time)
         let reconciliation = Reconciliation(
-            log, store, bolusReconciliation, tbrReconciliation, periodKeeper, runningBolus, carrier, preferences, trace
+            log, store, bolusReconciliation, tbrReconciliation, periodKeeper,
+            SuspendRow(log, history, carrier, trace), runningBolus, carrier, preferences, trace
         )
         let grid = HeartbeatGrid(log, manager, trace)
-        let report = PictureReport(log, store, state, pumpClock, history, trace)
+        pumpAlarm = PumpAlarm(log, notifier)
+        let report = PictureReport(log, store, state, pumpClock, history, trace, pumpAlarm)
+        let refillJournal = RefillJournal(
+            log, readRefills: { [manager] in manager.readRefills() }, store, preferences, carrier, history, trace
+        )
         let codeFault = CodeFault(log, notifier)
         let startTries = StartTries(log, notifier)
         heartbeatTick = HeartbeatTick(
-            log, reader, grid, manager, state, pumpClock, reconciliation, tbrCommand, limits, report, codeFault, startTries, time
+            log, reader, grid, manager, state, pumpClock, reconciliation, tbrCommand, limits, report, codeFault, startTries,
+            refillJournal, time
         )
         heartbeatOverdue = HeartbeatOverdue(log, state, manager, trace)
         linkSetup = LinkSetup(log, notifier, manager, state, heartbeatTick)

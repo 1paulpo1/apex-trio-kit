@@ -251,6 +251,16 @@ public final class ApexManager: ApexFrameSink {
         )
     }
 
+    /// Read the refill journal, newest first, see `ApexRefillRecord`.
+    public func readRefills() -> ApexJournalAnswer<ApexRefillRecord>? {
+        readRecords(
+            "refill journal", objectType: ApexProtocol.HistoryOpcode.refillHistory,
+            group: ApexProtocol.groupQuery, opcode: ApexProtocol.HistoryOpcode.refillHistory, parameter: ApexFrame.noParameter,
+            decode: ApexRefillRecord.decode,
+            describe: { "refill record \($0.index) kind \($0.kind) primed \($0.units) U at key \($0.clockSeconds)" }
+        )
+    }
+
     private static func describeBolus(_ record: ApexBolusRecord) -> String {
         "bolus record \(record.index), requested \(record.requestedUnits) delivered \(record.deliveredUnits)" +
             (record.carriesExtendedPart ? ", extended \(record.extendedRequestedUnits) delivered \(record.extendedDeliveredUnits)" : "")
@@ -477,6 +487,7 @@ public final class ApexManager: ApexFrameSink {
         case ApexProtocol.HistoryOpcode.latestBolus,
              ApexProtocol.HistoryOpcode.bolusHistory,
              ApexProtocol.HistoryOpcode.latestDailyStats,
+             ApexProtocol.HistoryOpcode.refillHistory,
              ApexProtocol.ReadOpcode.tbrActive,
              ApexProtocol.HistoryOpcode.tbrHistory,
              ApexProtocol.ReadOpcode.tbrFinished:
