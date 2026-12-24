@@ -10,8 +10,9 @@ import Foundation
 /// one. A command sent on such a link is a command whose fate nobody knows.
 ///
 /// When it applies. Three requests in a row with no usable answer: no answer, or an answer that
-/// cannot be read, whether the link was up or not (a request that cannot even be sent counts too),
-/// see `noteReachability`; or three reads of one object that brought nothing sound, see `ReadRule`.
+/// cannot be read, over a link that was ready to carry the request; or three reads of one object that
+/// brought nothing sound, see `ReadRule`. A request that could not be sent because there is no link is
+/// a link problem, not a pump problem, and the exchange does not count it, see `ApexExchange`.
 /// An answer the pump's heartbeat lay over is not counted: the heartbeat shows the pump is there.
 ///
 /// The way out. The pump is taken as not working: the link is dropped first, then every request is

@@ -16,6 +16,34 @@ func bolusRecord(
     )
 }
 
+/// A link a test drives by hand: its state, whether writes are taken, and what was attempted.
+final class TestLink: ApexLink {
+
+    var isConnected = true
+    var linkUpAtMs = 0
+    var passwordOK = true
+    var acceptsWrite = true
+    private(set) var writes: [[UInt8]] = []
+    private(set) var dropped: [String] = []
+    weak var listener: ApexLinkListener?
+
+    func write(_ bytes: [UInt8]) -> Bool {
+        writes.append(bytes)
+        return isConnected && acceptsWrite
+    }
+
+    func connect(_ reason: String) {}
+
+    func drop(_ reason: String) {
+        dropped.append(reason)
+        isConnected = false
+    }
+
+    func checkPassword() -> Bool { passwordOK }
+
+    func noteHeartbeat() {}
+}
+
 /// A log that keeps its lines, for the tests.
 final class CollectingLog: ApexLog {
 

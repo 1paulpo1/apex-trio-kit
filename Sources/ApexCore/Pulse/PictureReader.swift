@@ -183,7 +183,10 @@ public final class PictureReader {
         read: () -> ApexJournalAnswer<Record>?,
         brokenIn: (ApexJournalAnswer<Record>) -> [ApexRead<Record>]
     ) -> JournalRead<Record>? {
-        ReadAgain.journal(log, what: what, read: read, notWorking: manager.pumpNotWorking, brokenIn: brokenIn)
+        ReadAgain.journal(
+            log, what: what, read: read, notWorking: manager.pumpNotWorking, brokenIn: brokenIn,
+            linkUp: { self.manager.linked }
+        )
     }
 
     /// The bolus journal of `serial`, `what`, read by `read`: a flickering record new above the cells is read
