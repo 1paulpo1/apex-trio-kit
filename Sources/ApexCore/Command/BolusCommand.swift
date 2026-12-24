@@ -46,7 +46,7 @@ public final class BolusCommand {
     /// Deliver `asked` U as a bolus of the type `type`, the host app's name for it, for example SMB or NORMAL.
     /// `onProgress` gets what the pump reported delivered so far, U.
     public func deliver(asked: Double, type: String, serial: String, onProgress: (Double) -> Void = { _ in }) -> Result {
-        let units = ApexProtocol.onStep(asked)
+        let units = ApexProtocol.onDial(asked)
         if abs(units - asked) > 1e-9 {
             log.warn("Apex: a bolus of \(asked) U is not on the pump's step, delivering \(units) U")
         }

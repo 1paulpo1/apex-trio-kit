@@ -177,7 +177,7 @@ public final class ApexDriver {
                 completion(TbrCommand.Outcome(failure: refused))
                 return
             }
-            completion(tbrCommand.set(serial(), rate: ApexProtocol.onStep(rate), minutes: minutes))
+            completion(tbrCommand.set(serial(), rate: ApexProtocol.onDial(rate), minutes: minutes))
         }
     }
 

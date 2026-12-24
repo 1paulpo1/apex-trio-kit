@@ -132,6 +132,25 @@ public enum ApexProtocol {
         Double(Rounding.nearest(units / doseScale)) * doseScale
     }
 
+    /// The step the pump dials a dose or a rate in, in raw units: 0.025 below 1, 0.05 from 1, 0.1 from 2.
+    /// An order between two steps is not given as ordered: the pump gives 2.05 U for 2.025 U.
+    static func dialStep(raw: Int) -> Int {
+        if raw < 40 { return 1 }
+        return raw < 80 ? 2 : 4
+    }
+
+    /// What is ordered of the pump, a bolus, U, or a rate, U/h: `units` rounded to the nearest value the pump dials.
+    /// For amounts already given use `onStep`: the pump counts them in steps of 0.025 U.
+    public static func onDial(_ units: Double) -> Double {
+        let step = dialStep(raw: Int((units / doseScale + rounding).rounded(.down)))
+        return Double(Rounding.nearest(units / (Double(step) * doseScale)) * step) / 40.0
+    }
+
+    /// Every value the pump dials from `lowest` to `highest`, both in raw units.
+    public static func dialValues(raw lowest: Int, to highest: Int) -> [Double] {
+        (lowest...highest).filter { $0 % dialStep(raw: $0) == 0 }.map { Double($0) / 40.0 }
+    }
+
     /// Slack for doses held as doubles, U: two sums of the same steps can differ by this much.
     public static let rounding = 1e-6
 

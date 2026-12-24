@@ -38,4 +38,21 @@ final class ApexProtocolTests: XCTestCase {
         XCTAssertEqual(ApexProtocol.onStep(1.16), 46 * ApexProtocol.doseScale, accuracy: 1e-9)
         XCTAssertEqual(ApexProtocol.onStep(1.17), 47 * ApexProtocol.doseScale, accuracy: 1e-9)
     }
+
+    func testAnOrderIsRoundedToWhatThePumpDials() {
+        let orders: [(Double, Double)] = [
+            (0.0, 0.0), (0.025, 0.025), (0.725, 0.725), (0.975, 0.975), (0.99, 1.0), (1.04, 1.05), (1.15, 1.15),
+            (1.99, 2.0), (2.0, 2.0), (2.025, 2.0), (2.125, 2.1), (2.575, 2.6), (3.175, 3.2), (15.1, 15.1), (20.0, 20.0),
+        ]
+        for (asked, dialled) in orders { XCTAssertEqual(ApexProtocol.onDial(asked), dialled, "\(asked)") }
+    }
+
+    func testTheDialValuesAreTheOnesAnOrderIsRoundedTo() {
+        let values = ApexProtocol.dialValues(raw: 0, to: 1200)
+        XCTAssertEqual(values.count, 40 + 20 + 281)
+        XCTAssertEqual(values.filter { $0 >= 0.95 && $0 <= 2.2 }.prefix(4), [0.95, 0.975, 1.0, 1.05])
+        XCTAssertEqual(values.filter { $0 >= 1.9 && $0 <= 2.2 }, [1.9, 1.95, 2.0, 2.1, 2.2])
+        XCTAssertEqual(values.last, 30.0)
+        for value in values { XCTAssertEqual(ApexProtocol.onDial(value), value) }
+    }
 }

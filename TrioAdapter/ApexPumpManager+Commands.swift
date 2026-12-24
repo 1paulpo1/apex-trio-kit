@@ -10,9 +10,9 @@ extension ApexPumpManager: PumpManager {
 
     static var onboardingMaximumBasalScheduleEntryCount: Int { ApexProtocol.basalSlots }
 
-    /// The pump's step is 0.025 U and 0.025 U/h.
-    static var onboardingSupportedBasalRates: [Double] { (0...1000).map { Double($0) / 40.0 } }
-    static var onboardingSupportedBolusVolumes: [Double] { (1...1200).map { Double($0) / 40.0 } }
+    /// The values the pump dials, see `ApexProtocol.onDial`: up to 25 U/h and 30 U.
+    static var onboardingSupportedBasalRates: [Double] { ApexProtocol.dialValues(raw: 0, to: 1000) }
+    static var onboardingSupportedBolusVolumes: [Double] { ApexProtocol.dialValues(raw: 1, to: 1200) }
     static var onboardingSupportedMaximumBolusVolumes: [Double] { onboardingSupportedBolusVolumes }
 
     var supportedBasalRates: [Double] { Self.onboardingSupportedBasalRates }
@@ -23,9 +23,9 @@ extension ApexPumpManager: PumpManager {
     var pumpRecordsBasalProfileStartEvents: Bool { false }
     var pumpReservoirCapacity: Double { 300.0 }
 
-    func roundToSupportedBolusVolume(units: Double) -> Double { ApexProtocol.onStep(units) }
+    func roundToSupportedBolusVolume(units: Double) -> Double { ApexProtocol.onDial(units) }
 
-    func roundToSupportedBasalRate(unitsPerHour: Double) -> Double { ApexProtocol.onStep(unitsPerHour) }
+    func roundToSupportedBasalRate(unitsPerHour: Double) -> Double { ApexProtocol.onDial(unitsPerHour) }
 
     // The app's delegate and observers
 
@@ -195,7 +195,7 @@ extension ApexPumpManager: PumpManager {
             rateAtSecondsFromMidnight: { seconds in
                 (sorted.last { Int($0.startTime) <= seconds } ?? sorted[0]).value
             },
-            roundToPumpStep: ApexProtocol.onStep
+            roundToPumpStep: ApexProtocol.onDial
         )
         driver.setBasalSchedule(rates) { mismatch in
             if let mismatch {
