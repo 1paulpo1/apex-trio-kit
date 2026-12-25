@@ -75,6 +75,9 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
 
     /// The one queue of the link: the stack answers here, and everything of the link changes here.
     private let queue = DispatchQueue(label: "apex.bluetooth.link")
+    /// Marks `queue` in its specific storage, so teardown can tell it is already on the queue:
+    /// a sync dispatch from there would re-enter the serial queue and deadlock.
+    private let queueKey = DispatchSpecificKey<Void>()
     private var central: CBCentralManager?
     private var current: Attempt?
     private lazy var backoff = ApexBackoff(now: { [time] in time.nowMs() })
@@ -91,6 +94,9 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
     private var wanted = false
     /// A new ask waits for the back-off: one is enough.
     private var retryWaiting = false
+    /// Bumped when pending asks and watchdogs are invalidated: a delayed closure from an older
+    /// generation does nothing, and only the current generation clears `retryWaiting`.
+    private var generation = 0
 
     /// Refusals of the Bluetooth password in a row, and the password refused: after
     /// `ApexConst.authMaxAttempts` the link is not asked for again until the password is changed.
@@ -111,6 +117,7 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
         self.trace = trace
         self.time = time
         super.init()
+        queue.setSpecific(key: queueKey, value: ())
     }
 
     // What the exchange asks
@@ -160,7 +167,33 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
     public func release(_ reason: String) {
         queue.async { [self] in
             wanted = false
+            generation += 1
+            retryWaiting = false
             end(reason, .letGo, nil)
+        }
+    }
+
+    /// Tear the link down now, on this queue before returning: nothing is asked for again, a retry
+    /// or watchdog already waiting does nothing when it fires, and a link on its way up is cancelled.
+    /// Already on the queue — the manager deinitialising there — a sync dispatch would deadlock,
+    /// so the same block goes on asynchronously instead; the link is dying with the manager anyway.
+    public func teardown() {
+        let tearDown: () -> Void = { [self] in
+            wanted = false
+            generation += 1
+            retryWaiting = false
+            // End the attempt now, through the one path that ends links: `current` and the link
+            // state clear and `onLinkDown` fires here, instead of waiting for a disconnect the
+            // stack may never report for a link being cancelled. The back-off `end` sets is
+            // harmless with `wanted == false`, and the generation bump stops any retry.
+            if let attempt = current {
+                end("teardown", .letGo, attempt)
+            }
+        }
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            queue.async(execute: tearDown)
+        } else {
+            queue.sync(execute: tearDown)
         }
     }
 
@@ -266,8 +299,12 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
     private func askAgain(afterMs: Int) {
         if retryWaiting { return }
         retryWaiting = true
-        queue.asyncAfter(deadline: .now() + .milliseconds(afterMs + 50)) { [self] in
+        let gen = generation
+        queue.asyncAfter(deadline: .now() + .milliseconds(afterMs + 50)) { [weak self] in
+            guard let self else { return }
+            guard generation == gen else { return }
             retryWaiting = false
+            guard wanted else { return }
             ask("again")
         }
     }
@@ -292,8 +329,9 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
     private func armWatchdog(_ attempt: Attempt) {
         attempt.watchdogCount += 1
         let count = attempt.watchdogCount
-        queue.asyncAfter(deadline: .now() + .milliseconds(Self.setupTimeoutMs)) { [self] in
-            guard current === attempt, attempt.watchdogCount == count, linkState != .ready else { return }
+        let gen = generation
+        queue.asyncAfter(deadline: .now() + .milliseconds(Self.setupTimeoutMs)) { [weak self] in
+            guard let self, generation == gen, current === attempt, attempt.watchdogCount == count, linkState != .ready else { return }
             log.error("Apex: the link was not set up in \(Self.setupTimeoutMs)ms, gave up")
             trace.event(.ble, "connect_timeout", ["ms": Self.setupTimeoutMs])
             end("setup timeout", .stackSilent, attempt)
