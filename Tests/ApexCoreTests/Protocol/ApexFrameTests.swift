@@ -108,7 +108,7 @@ final class ApexFrameTests: XCTestCase {
             mode: ApexProtocol.modeControl,
             opcode: ApexProtocol.ControlOpcode.bolus,
             identity: identity,
-            payload: ApexPayload.bolus(1.15)
+            payload: try XCTUnwrap(ApexPayload.bolus(1.15))
         )
         XCTAssertEqual(Array(frame[18..<21]), [0x2E, 0x00, 0x00])
         XCTAssertTrue(CrcUtil.isFrameValid(frame))

@@ -167,6 +167,9 @@ public final class ApexManager: ApexFrameSink {
     /// - Returns: nil on success, else what did not match
     public func writeBasalProfile(_ rates: [Double]) -> String? {
         guard rates.count == ApexProtocol.basalSlots else { return "expected \(ApexProtocol.basalSlots) rates" }
+        guard let payload = ApexPayload.basalProfile(rates) else {
+            return "a basal rate is more than the pump can carry"
+        }
         guard let card = readStatus() else { return "pump did not report its status" }
         let target = ApexConst.driverProfileIndex
         if card.status.activeProfileIndex != target {
@@ -175,7 +178,7 @@ public final class ApexManager: ApexFrameSink {
                 return "pump stayed on profile \(pumpState.activeProfileIndex.map(String.init) ?? "unknown") instead of \(target)"
             }
         }
-        if exchange.sendControlAndWait(ApexProtocol.ControlOpcode.writeBasalProfile, payload: ApexPayload.basalProfile(rates)) != .accepted {
+        if exchange.sendControlAndWait(ApexProtocol.ControlOpcode.writeBasalProfile, payload: payload) != .accepted {
             return "pump did not acknowledge the basal profile"
         }
         // Read back, a few times: the stored profile follows the acknowledgement with a delay.

@@ -46,6 +46,14 @@ public final class BolusCommand {
     /// Deliver `asked` U as a bolus of the type `type`, the host app's name for it, for example SMB or NORMAL.
     /// `onProgress` gets what the pump reported delivered so far, U.
     public func deliver(asked: Double, type: String, serial: String, onProgress: (Double) -> Void = { _ in }) -> Result {
+        guard asked.isFinite, asked >= 0 else {
+            log.error("Apex: a bolus of \(asked) U is not a dose the pump can carry, nothing is sent")
+            return Result(success: false, enacted: false, deliveredUnits: 0.0, failure: .bolusFailed)
+        }
+        guard asked <= ApexProtocol.maximumBolusUnits else {
+            log.error("Apex: a bolus of \(asked) U is larger than the pump can carry, nothing is sent")
+            return Result(success: false, enacted: false, deliveredUnits: 0.0, failure: .bolusFailed)
+        }
         let units = ApexProtocol.onDial(asked)
         if abs(units - asked) > 1e-9 {
             log.warn("Apex: a bolus of \(asked) U is not on the pump's step, delivering \(units) U")

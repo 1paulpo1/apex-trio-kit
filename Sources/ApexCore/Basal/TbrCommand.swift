@@ -62,8 +62,23 @@ public final class TbrCommand {
     /// Start an absolute temporary basal of `rate` U/h for `minutes`, whole quarter hours.
     /// `type` is the row's type by name, see `HostWrite.normal`.
     public func set(_ serial: String, rate: Double, minutes: Int, type: String = HostWrite.normal) -> Outcome {
-        let quarters = Rounding.nearest(Double(minutes) / Double(ApexProtocol.TbrPayload.durationUnitMinutes))
-        if quarters <= 0 { return Outcome(failure: .tbrTooShort) }
+        guard rate.isFinite, rate >= 0, rate <= ApexProtocol.maximumTbrRate else {
+            return notDone("a rate of \(rate) U/h is not one the pump can carry", .tbrNotConfirmed)
+        }
+        guard minutes > 0 else { return Outcome(failure: .tbrTooShort) }
+        guard minutes <= ApexProtocol.maximumTbrMinutes else {
+            return notDone("\(minutes) min is longer than the pump can carry", .tbrNotConfirmed)
+        }
+        guard let quarters = Rounding.nearestChecked(Double(minutes) / Double(ApexProtocol.TbrPayload.durationUnitMinutes)),
+              quarters <= ApexProtocol.maximumTbrQuarterHours
+        else { return notDone("\(minutes) min does not fit the pump's quarter hours", .tbrNotConfirmed) }
+        guard quarters > 0 else { return Outcome(failure: .tbrTooShort) }
+        guard let dialed = ApexProtocol.checkedOnDial(rate) else {
+            return notDone("a rate of \(rate) U/h cannot be dialed by the pump", .tbrNotConfirmed)
+        }
+        guard let payload = ApexPayload.absoluteTbr(rate: dialed, quarterHours: quarters) else {
+            return notDone("a temporary basal of \(dialed) U/h for \(minutes) min cannot be carried by the pump", .tbrNotConfirmed)
+        }
         let wanted = quarters * ApexProtocol.TbrPayload.durationUnitMinutes
         guard let before = manager.readStatus() else { return Outcome(failure: .notConnected) }
         if !settleBeforeCommand(serial, before) {
@@ -73,12 +88,12 @@ public final class TbrCommand {
         }
         let sentAt = time.nowMs()
         let answer = exchange.sendControlAndWait(
-            ApexProtocol.ControlOpcode.startTbr, payload: ApexPayload.absoluteTbr(rate: rate, quarterHours: quarters)
+            ApexProtocol.ControlOpcode.startTbr, payload: payload
         )
-        trace.event(.state, "tbr_sent", ["rate": rate, "minutes": wanted, "answer": "\(answer)"])
+        trace.event(.state, "tbr_sent", ["rate": dialed, "minutes": wanted, "answer": "\(answer)"])
         if answer == .refused { return Outcome(failure: .refusedByPump) }
-        guard let card = statusShows({ $0.tbrActive && ApexProtocol.sameDose($0.tbrRate, rate) && $0.tbrDurationMinutes == wanted }) else {
-            return notDone("the status does not show the temporary basal of \(rate) U/h for \(wanted) min", .tbrNotConfirmed)
+        guard let card = statusShows({ $0.tbrActive && ApexProtocol.sameDose($0.tbrRate, dialed) && $0.tbrDurationMinutes == wanted }) else {
+            return notDone("the status does not show the temporary basal of \(dialed) U/h for \(wanted) min", .tbrNotConfirmed)
         }
         let offsetMs = pumpClock.offsetMs(serial)
         // With the clocks kept together the start the status works out is never before the minute of the command; it may be one later.

@@ -130,9 +130,42 @@ public enum ApexProtocol {
         abs(units - otherUnits) < halfStep
     }
 
-    /// `units` rounded to the pump's step.
+    /// The most steps of a dose or a rate the payload can carry, `0xFFFF`.
+    public static let maximumDoseSteps = 0xFFFF
+
+    /// The largest dose, U: the most steps on the pump's scale.
+    public static let maximumBolusUnits = Double(maximumDoseSteps) * doseScale
+
+    /// The largest temporary basal rate, U/h: the same steps.
+    public static let maximumTbrRate = maximumBolusUnits
+
+    /// The longest temporary basal, quarter hours: one byte.
+    public static let maximumTbrQuarterHours = 0xFF
+
+    /// The longest temporary basal, minutes.
+    public static let maximumTbrMinutes = maximumTbrQuarterHours * TbrPayload.durationUnitMinutes
+
+    /// `units` rounded to the pump's step, as the `Double` closest to the decimal the pump means.
+    /// Divide by 40 rather than multiply by `doseScale`, for the reason in `rate(steps:)`: the
+    /// multiplication leaves the binary artifact that makes a rate on the step look off it.
+    /// A value the wire cannot carry becomes zero: never a negative or wrapped rate.
     public static func onStep(_ units: Double) -> Double {
-        Double(Rounding.nearest(units / doseScale)) * doseScale
+        checkedOnStep(units) ?? 0
+    }
+
+    /// The dose or rate on the pump's step, nil when the wire cannot carry it.
+    public static func checkedOnStep(_ units: Double) -> Double? {
+        guard units.isFinite, units >= 0, units <= maximumBolusUnits,
+              let steps = Rounding.nearestChecked(units / doseScale),
+              steps >= 0, steps <= maximumDoseSteps
+        else { return nil }
+        return rate(steps: steps)
+    }
+
+    /// A difference of doses or rates on the pump's step, kept signed: a day that moved back is a gap,
+    /// not an amount the wire cannot carry. Only what has no whole number becomes zero.
+    static func signedOnStep(_ units: Double) -> Double {
+        rate(steps: Rounding.nearestChecked(units / doseScale) ?? 0)
     }
 
     /// The step the pump dials a dose or a rate in, in raw units: 0.025 below 1, 0.05 from 1, 0.1 from 2.
@@ -143,10 +176,24 @@ public enum ApexProtocol {
     }
 
     /// What is ordered of the pump, a bolus, U, or a rate, U/h: `units` rounded to the nearest value the pump dials.
+    /// A value the wire cannot carry becomes zero: never a negative or wrapped rate.
     /// For amounts already given use `onStep`: the pump counts them in steps of 0.025 U.
     public static func onDial(_ units: Double) -> Double {
-        let step = dialStep(raw: Int((units / doseScale + rounding).rounded(.down)))
-        return Double(Rounding.nearest(units / (Double(step) * doseScale)) * step) / 40.0
+        checkedOnDial(units) ?? 0
+    }
+
+    /// What is ordered of the pump rounded to the nearest value it dials, nil when the wire cannot
+    /// carry that dose or rate.
+    public static func checkedOnDial(_ units: Double) -> Double? {
+        guard units.isFinite, units >= 0, units <= maximumBolusUnits else { return nil }
+        guard let raw = Int(exactly: (units / doseScale + rounding).rounded(.down)), raw >= 0, raw <= maximumDoseSteps else {
+            return nil
+        }
+        let step = dialStep(raw: raw)
+        guard let whole = Rounding.nearestChecked(units / (Double(step) * doseScale)),
+              whole >= 0, whole <= maximumDoseSteps / step
+        else { return nil }
+        return rate(steps: whole * step)
     }
 
     /// Every value the pump dials from `lowest` to `highest`, both in raw units.

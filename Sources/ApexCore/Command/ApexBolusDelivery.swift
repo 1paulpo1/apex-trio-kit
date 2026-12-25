@@ -76,7 +76,10 @@ public final class ApexBolusDelivery {
         bolusCancelPressed = false
         progressFrames = 0
         heartbeatAtMs = 0
-        let payload = ApexPayload.bolus(units)
+        guard let payload = ApexPayload.bolus(units) else {
+            log.error("Apex: the bolus of \(units) U cannot be carried by the pump")
+            return .notSent
+        }
         inProgress = true
         defer { inProgress = false }
 

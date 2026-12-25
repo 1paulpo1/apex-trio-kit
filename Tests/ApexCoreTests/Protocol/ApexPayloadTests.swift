@@ -3,21 +3,21 @@ import XCTest
 
 final class ApexPayloadTests: XCTestCase {
 
-    func testABolusIsItsAmountInPumpStepsLittleEndianAndAZero() {
+    func testABolusIsItsAmountInPumpStepsLittleEndianAndAZero() throws {
         // 2.5 U is 100 steps of 0.025 U.
-        XCTAssertEqual(ApexPayload.bolus(2.5), [100, 0, 0])
+        XCTAssertEqual(try XCTUnwrap(ApexPayload.bolus(2.5)), [100, 0, 0])
         // 10 U is 400 steps: 0x0190.
-        XCTAssertEqual(ApexPayload.bolus(10.0), [0x90, 0x01, 0])
+        XCTAssertEqual(try XCTUnwrap(ApexPayload.bolus(10.0)), [0x90, 0x01, 0])
     }
 
-    func testAnAbsoluteTemporaryBasalIsTheModeTheQuarterHoursAndTheRate() {
+    func testAnAbsoluteTemporaryBasalIsTheModeTheQuarterHoursAndTheRate() throws {
         // 1.2 U/h is 48 steps, for two quarter hours.
-        XCTAssertEqual(ApexPayload.absoluteTbr(rate: 1.2, quarterHours: 2), [ApexProtocol.TbrPayload.modeAbsolute, 2, 48, 0])
+        XCTAssertEqual(try XCTUnwrap(ApexPayload.absoluteTbr(rate: 1.2, quarterHours: 2)), [ApexProtocol.TbrPayload.modeAbsolute, 2, 48, 0])
     }
 
-    func testABasalProfileIsEveryRateInTurn() {
+    func testABasalProfileIsEveryRateInTurn() throws {
         let rates = (0..<ApexProtocol.basalSlots).map { $0 == 1 ? 6.4 : 0.5 }
-        let payload = ApexPayload.basalProfile(rates)
+        let payload = try XCTUnwrap(ApexPayload.basalProfile(rates))
         XCTAssertEqual(payload.count, 2 * ApexProtocol.basalSlots)
         XCTAssertEqual(Array(payload[0..<4]), [20, 0, 0x00, 0x01])
     }

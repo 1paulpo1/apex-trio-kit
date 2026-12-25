@@ -14,7 +14,7 @@ public struct ApexStatusV2: Equatable {
     /// Charge, percent, derived from the voltage: the pump reports no percentage.
     public var batteryPercent: Int {
         let percent = (batteryVolts - Self.batteryEmptyVolts) * Self.batteryPercentPerVolt
-        return min(max(Rounding.nearest(percent), 0), 100)
+        return min(max(Rounding.nearestChecked(percent) ?? 0, 0), 100)
     }
 
     enum Offset {

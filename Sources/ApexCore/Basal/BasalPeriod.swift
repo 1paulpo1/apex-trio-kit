@@ -66,7 +66,7 @@ public enum BasalPeriod {
         }
 
         private static func steps(_ units: Double) -> Int {
-            Rounding.nearest(units / ApexProtocol.doseScale)
+            Rounding.nearestChecked(units / ApexProtocol.doseScale) ?? 0
         }
 
         private static func units(_ steps: Int) -> Double {
@@ -106,7 +106,7 @@ public enum BasalPeriod {
         let moved = after.reduce(0.0) { $0 + $1.basalUnits + $1.tbrUnits } +
             (days[at].basalUnits + days[at].tbrUnits) - (from.basalUnits + from.tbrUnits)
         let next = newDay ? ApexDailyRecord(index: 0, bolusUnits: 0.0, basalUnits: 0.0, tbrUnits: 0.0, dayClockSeconds: top.dayClockSeconds) : nil
-        return .close(units: Double(Rounding.nearest(moved / ApexProtocol.doseScale)) * ApexProtocol.doseScale, next: next)
+        return .close(units: Double(Rounding.nearestChecked(moved / ApexProtocol.doseScale) ?? 0) * ApexProtocol.doseScale, next: next)
     }
 
     /// True when the heartbeat at `atMs` ends the period begun at `startMs`: the next heartbeat.
