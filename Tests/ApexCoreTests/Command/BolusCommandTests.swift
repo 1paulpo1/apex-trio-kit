@@ -24,5 +24,11 @@ final class BolusCommandTests: XCTestCase {
     func testTheShortfallIsOneWholePumpStep() {
         XCTAssertFalse(BolusCommand.reportsShort(ordered: 0.2, reported: 0.18, completed: true, cancelled: false))
         XCTAssertTrue(BolusCommand.reportsShort(ordered: 0.2, reported: 0.175, completed: true, cancelled: false))
+        XCTAssertTrue(BolusCommand.reportsShort(
+            ordered: 8.0 / 40.0, reported: Double(7) * ApexProtocol.doseScale, completed: true, cancelled: false
+        ))
+        XCTAssertFalse(BolusCommand.reportsShort(
+            ordered: 8.0 / 40.0, reported: Double(8) * ApexProtocol.doseScale, completed: true, cancelled: false
+        ))
     }
 }

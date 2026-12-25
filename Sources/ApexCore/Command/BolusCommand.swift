@@ -48,7 +48,7 @@ public final class BolusCommand {
     /// the bolus, and the reconciliation will settle it from the pump's journal.
     static func reportsShort(ordered: Double, reported: Double, completed: Bool, cancelled: Bool) -> Bool {
         guard completed, !cancelled else { return false }
-        return ordered - reported >= ApexProtocol.doseScale
+        return ordered - reported >= ApexProtocol.doseScale - ApexProtocol.rounding
     }
 
     /// Deliver `asked` U as a bolus of the type `type`, the host app's name for it, for example SMB or NORMAL.
