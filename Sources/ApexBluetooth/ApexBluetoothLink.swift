@@ -571,12 +571,47 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
         public let address: String
     }
 
-    private let queue = DispatchQueue(label: "apex.bluetooth.scan")
+    /// The services a scan looks for: only a peripheral offering the notify service is looked for.
+    public static let scanServices: [CBUUID] = [GattAttributes.serviceNotify]
+
+    /// How often one peripheral is passed on, milliseconds: advertisements arrive far faster than the
+    /// screen can use them, and each pass is a hop to the main queue. The first advertisement of a
+    /// peripheral always passes at once, so the pairing screen does not wait.
+    struct Throttle {
+        private var seen: [String: Int] = [:]
+        private let windowMs: Int
+
+        init(windowMs: Int = 250) {
+            self.windowMs = windowMs
+        }
+
+        /// The advertisement to pass on, or nothing when this peripheral was passed on within the
+        /// window: held advertisements are dropped, and the next pass carries the first
+        /// advertisement after the window.
+        mutating func offer(_ found: Found, nowMs: Int) -> Found? {
+            let key = found.address
+            if let lastForwardedMs = seen[key] {
+                let elapsed = nowMs - lastForwardedMs
+                if elapsed >= 0 && elapsed < windowMs { return nil }
+            }
+            seen[key] = nowMs
+            return found
+        }
+
+        mutating func reset() {
+            seen.removeAll()
+        }
+    }
+
+    let queue = DispatchQueue(label: "apex.bluetooth.scan")
     private var central: CBCentralManager?
     private var onFound: ((Found) -> Void)?
     private var scanning = false
+    var throttle = Throttle()
+    private let nowMs: () -> Int
 
-    public override init() {
+    public init(nowMs: @escaping () -> Int = { Int((Date().timeIntervalSince1970 * 1000.0).rounded(.down)) }) {
+        self.nowMs = nowMs
         super.init()
     }
 
@@ -597,13 +632,14 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
         queue.async { [self] in
             scanning = false
             onFound = nil
+            throttle.reset()
             if central?.state == .poweredOn { central?.stopScan() }
         }
     }
 
     private func scanIfOn() {
         guard scanning, let central, central.state == .poweredOn else { return }
-        central.scanForPeripherals(withServices: nil, options: nil)
+        central.scanForPeripherals(withServices: Self.scanServices, options: nil)
     }
 
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -615,8 +651,9 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
     ) {
         guard let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name else { return }
         let found = Found(name: name.trimmingCharacters(in: .whitespacesAndNewlines), address: peripheral.identifier.uuidString)
+        guard let forward = throttle.offer(found, nowMs: nowMs()) else { return }
         let tell = onFound
-        DispatchQueue.main.async { tell?(found) }
+        DispatchQueue.main.async { tell?(forward) }
     }
 }
 #endif
