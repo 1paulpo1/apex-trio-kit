@@ -143,6 +143,18 @@ public final class MemoryStore: ApexStore {
 
     @discardableResult
     public func putCell(_ serial: String, _ cell: BolusCell) -> BolusCell {
+        putCell(serial, cell, persist: true)
+    }
+
+    @discardableResult
+    public func putCellVolatile(_ serial: String, _ cell: BolusCell) -> BolusCell {
+        putCell(serial, cell, persist: false)
+    }
+
+    /// The one put both verbs share: with `persist` false the change is not kept outside a
+    /// transaction, while a transaction still keeps or rolls it back with the rest.
+    @discardableResult
+    private func putCell(_ serial: String, _ cell: BolusCell, persist: Bool) -> BolusCell {
         lock.lock()
         defer { lock.unlock() }
         var stored = cell
@@ -180,7 +192,7 @@ public final class MemoryStore: ApexStore {
         let at = list.firstIndex { $0.id > stored.id } ?? list.endIndex
         list.insert(stored, at: at)
         contents.cells[serial] = list
-        changed()
+        if persist { changed() }
         return stored
     }
 

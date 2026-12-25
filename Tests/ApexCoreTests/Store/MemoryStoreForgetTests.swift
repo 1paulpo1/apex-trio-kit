@@ -114,4 +114,21 @@ final class MemoryStoreForgetTests: XCTestCase {
         store.putState("11111111", "k2", "a2")
         XCTAssertEqual(store.state("11111111", "k2"), "a2")
     }
+
+    func testVolatilePutAfterForgetReturnsThePeekedIdStoresNothingAndFiresNoOnKept() {
+        let store = MemoryStore()
+        store.forgetPump("12345678")
+        var keptCount = 0
+        store.onKept = { _ in keptCount += 1 }
+        let peeked = store.current.nextCellId
+
+        let returned = store.putCellVolatile("12345678", BolusCell(seq: 7))
+
+        XCTAssertEqual(returned.id, peeked)
+        XCTAssertTrue(store.cells("12345678").isEmpty)
+        XCTAssertEqual(keptCount, 0)
+
+        let next = store.putCell("87654321", BolusCell(seq: 1))
+        XCTAssertEqual(next.id, peeked)
+    }
 }

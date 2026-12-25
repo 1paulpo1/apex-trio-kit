@@ -34,20 +34,29 @@ public final class BolusAccount {
         return (action, HostWrite.EarlyBolus(tempId: action.tempId, timestampMs: acceptedAtMs, amountUnits: units, type: type))
     }
 
-    /// The pump reported `seenUnits` delivered of our running bolus in a progress frame.
+    /// The pump reported `seenUnits` delivered of our running bolus in a progress frame. The
+    /// frame is kept in the picture only, not persisted: persisting every frame would rewrite
+    /// the whole store each time, and `finished` persists the last word when the bolus ends.
     public func progress(_ action: Action, seenUnits: Double) -> Action {
         var next = action
         next.seenUnits = seenUnits
         next.frames = max(action.frames, 1)
-        update(next)
+        updateVolatile(next)
         return next
     }
 
-    /// Put the picture `action` back in its cell.
+    /// Put the picture `action` back in its cell, and keep it there.
     private func update(_ action: Action) {
         guard var cell = store.cells(serial).first(where: { $0.id == action.id }) else { return }
         cell.action = action
         store.putCell(serial, cell)
+    }
+
+    /// Put the picture `action` back in its cell, without keeping it there yet.
+    private func updateVolatile(_ action: Action) {
+        guard var cell = store.cells(serial).first(where: { $0.id == action.id }) else { return }
+        cell.action = action
+        store.putCellVolatile(serial, cell)
     }
 
     /// Our bolus ended: `reportedUnits` is what the pump said last, after `frames` progress frames;

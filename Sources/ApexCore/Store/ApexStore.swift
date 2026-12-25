@@ -196,6 +196,12 @@ public protocol ApexStore: AnyObject {
     @discardableResult
     func putCell(_ serial: String, _ cell: BolusCell) -> BolusCell
 
+    /// Store `cell` as `putCell` does, but outside a transaction it is not kept: nothing is
+    /// persisted for it until a later persisting write carries it along. Inside a transaction
+    /// it is part of the transaction like any other write.
+    @discardableResult
+    func putCellVolatile(_ serial: String, _ cell: BolusCell) -> BolusCell
+
     /// Drop the cells with these ids.
     func dropCells(_ serial: String, _ ids: [Int])
 
