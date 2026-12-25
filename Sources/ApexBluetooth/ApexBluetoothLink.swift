@@ -565,10 +565,20 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
 /// system's memory of an earlier time.
 public final class ApexScanner: NSObject, CBCentralManagerDelegate {
 
-    /// One device heard: its name and what the phone knows it by, to be stored as the pump's address.
+    /// One device heard: its name, what the phone knows it by (stored as the pump's address), and
+    /// the signal of the advertisement, nil when the phone reports none.
     public struct Found: Equatable {
         public let name: String
         public let address: String
+        /// The advertisement's signal, dBm; nil when the phone reported none (CoreBluetooth's
+        /// 127 means unavailable, not a strength).
+        public let signal: Int?
+
+        public init(name: String, address: String, signal: Int? = nil) {
+            self.name = name
+            self.address = address
+            self.signal = signal
+        }
     }
 
     /// The services a scan looks for: only a peripheral offering the notify service is looked for.
@@ -650,10 +660,18 @@ public final class ApexScanner: NSObject, CBCentralManagerDelegate {
         _ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber
     ) {
         guard let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name else { return }
-        let found = Found(name: name.trimmingCharacters(in: .whitespacesAndNewlines), address: peripheral.identifier.uuidString)
+        let found = Found(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            address: peripheral.identifier.uuidString,
+            signal: Self.signal(fromRSSI: RSSI.intValue)
+        )
         guard let forward = throttle.offer(found, nowMs: nowMs()) else { return }
         let tell = onFound
         DispatchQueue.main.async { tell?(forward) }
+    }
+
+    static func signal(fromRSSI rssi: Int) -> Int? {
+        rssi == 127 || rssi == 0 ? nil : rssi
     }
 }
 #endif

@@ -71,4 +71,17 @@ final class ApexScannerTests: XCTestCase {
         scanner.queue.sync {}
         XCTAssertEqual(scanner.throttle.offer(found, nowMs: 1_010), found)
     }
+
+    func testTheFoundPumpCarriesItsSignalOrNil() {
+        let quiet = ApexScanner.Found(name: "Apex", address: "one")
+        XCTAssertNil(quiet.signal)
+        let strong = ApexScanner.Found(name: "Apex", address: "one", signal: -55)
+        XCTAssertEqual(strong.signal, -55)
+    }
+
+    func testUnavailableRSSIIsReportedAsNoSignal() {
+        XCTAssertNil(ApexScanner.signal(fromRSSI: 127))
+        XCTAssertNil(ApexScanner.signal(fromRSSI: 0))
+        XCTAssertEqual(ApexScanner.signal(fromRSSI: -55), -55)
+    }
 }
