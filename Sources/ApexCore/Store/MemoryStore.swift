@@ -63,6 +63,13 @@ public final class MemoryStore: ApexStore {
 
     public init(_ contents: Contents = Contents()) {
         self.contents = contents
+        // A contents kept with a lagging counter would hand out an id a kept cell already has:
+        // never issue an id at or below the highest one kept.
+        let highest = self.contents.cells.values.flatMap { $0 }.map(\.id).max() ?? 0
+        self.contents.nextCellId = max(self.contents.nextCellId, highest + 1)
+        // Cells are kept in the order they were made: what was kept out of order is sorted once here,
+        // so a read returns the stored order and `putCell` only has to keep it.
+        self.contents.cells = self.contents.cells.mapValues { $0.sorted { $0.id < $1.id } }
     }
 
     /// What the store holds now.
@@ -122,7 +129,7 @@ public final class MemoryStore: ApexStore {
     public func cells(_ serial: String) -> [BolusCell] {
         lock.lock()
         defer { lock.unlock() }
-        return (contents.cells[serial] ?? []).sorted { $0.id < $1.id }
+        return contents.cells[serial] ?? []
     }
 
     @discardableResult
@@ -141,9 +148,19 @@ public final class MemoryStore: ApexStore {
             broken = CodeFaultError("two cells for record \(seq)")
             return stored
         }
+        // A sequenced cell is only ever updated by its own record's follow-ups, which carry the
+        // seq: putting a different (or no) seq under its id would silently replace its record.
+        if let existing = list.first(where: { $0.id == stored.id }),
+           let existingSeq = existing.seq,
+           stored.seq != existing.seq {
+            broken = CodeFaultError("cell \(stored.id) would overwrite record \(existingSeq) with \(String(describing: stored.seq))")
+            return stored
+        }
         if cell.id == 0 { contents.nextCellId += 1 }
         list.removeAll { $0.id == stored.id }
-        list.append(stored)
+        // In id order: an update goes back where its id stands, a new cell at its sorted place.
+        let at = list.firstIndex { $0.id > stored.id } ?? list.endIndex
+        list.insert(stored, at: at)
         contents.cells[serial] = list
         changed()
         return stored
