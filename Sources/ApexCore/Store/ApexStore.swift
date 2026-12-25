@@ -219,4 +219,8 @@ public protocol ApexStore: AnyObject {
 
     /// Drop everything kept for this pump: the answers, the bolus cells, the clock and its log, the notes.
     func forgetPump(_ serial: String)
+
+    /// Let this pump be kept again, starting empty: drop everything kept for it and clear any
+    /// forgetting of it, so pairing a pump that was forgotten starts from nothing.
+    func activatePump(_ serial: String)
 }

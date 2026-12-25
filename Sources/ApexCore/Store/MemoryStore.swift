@@ -49,6 +49,11 @@ public final class MemoryStore: ApexStore {
     private var contents: Contents
     private var broken: CodeFaultError?
 
+    /// Serial numbers let go for good until they are paired again: writes for one of them are
+    /// dropped, so a tick already under way cannot bring a forgotten pump back. In memory only:
+    /// a relaunch starts with no forgetting and whatever the file holds.
+    private var forgotten: Set<String> = []
+
     /// Called with the new contents after a change is kept: at the end of a transaction that ran to its
     /// end, and after every change made outside one. A store on disk writes them here.
     public var onKept: ((Contents) -> Void)?
@@ -91,6 +96,7 @@ public final class MemoryStore: ApexStore {
         lock.lock()
         defer { lock.unlock() }
         let kept = contents
+        let forgottenBefore = forgotten
         let brokenBefore = broken
         broken = nil
         depth += 1
@@ -99,6 +105,7 @@ public final class MemoryStore: ApexStore {
             let result = try block()
             if let fault = broken {
                 contents = kept
+                forgotten = forgottenBefore
                 broken = brokenBefore
                 throw fault
             }
@@ -108,6 +115,7 @@ public final class MemoryStore: ApexStore {
             return result
         } catch {
             contents = kept
+            forgotten = forgottenBefore
             broken = brokenBefore
             throw error
         }
@@ -122,6 +130,7 @@ public final class MemoryStore: ApexStore {
     public func saveSnapshot(_ serial: String, _ kind: SnapshotKind, _ snapshot: Snapshot) {
         lock.lock()
         defer { lock.unlock() }
+        guard !forgotten.contains(serial) else { return }
         contents.snapshots[serial, default: [:]][kind.rawValue] = snapshot
         changed()
     }
@@ -137,6 +146,15 @@ public final class MemoryStore: ApexStore {
         lock.lock()
         defer { lock.unlock() }
         var stored = cell
+        // A forgotten pump takes no cells back: the cell comes back as passed, with the id it
+        // would have been given, and nothing of it is kept.
+        if forgotten.contains(serial) {
+            if stored.id == 0 {
+                stored.id = contents.nextCellId
+                stored.action?.id = stored.id
+            }
+            return stored
+        }
         if cell.id == 0 {
             let id = contents.nextCellId
             stored.id = id
@@ -182,6 +200,7 @@ public final class MemoryStore: ApexStore {
     public func saveClock(_ serial: String, _ offset: ClockOffset, bolusCount: Int) {
         lock.lock()
         defer { lock.unlock() }
+        guard !forgotten.contains(serial) else { return }
         contents.clockLogs[serial, default: []].append(ClockLogEntry(
             writtenAtMs: offset.writtenAtMs, oldOffsetMs: contents.clocks[serial]?.offsetMs, newOffsetMs: offset.offsetMs,
             reason: offset.reason, bolusCount: bolusCount
@@ -222,6 +241,7 @@ public final class MemoryStore: ApexStore {
     public func putState(_ serial: String, _ key: String, _ value: String?) {
         lock.lock()
         defer { lock.unlock() }
+        guard !forgotten.contains(serial) else { return }
         contents.states[serial, default: [:]][key] = value
         changed()
     }
@@ -229,11 +249,25 @@ public final class MemoryStore: ApexStore {
     public func forgetPump(_ serial: String) {
         lock.lock()
         defer { lock.unlock() }
+        purge(serial)
+        forgotten.insert(serial)
+        changed()
+    }
+
+    public func activatePump(_ serial: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        forgotten.remove(serial)
+        purge(serial)
+        changed()
+    }
+
+    /// Drop everything kept for this pump from the contents. Must run under `lock`.
+    private func purge(_ serial: String) {
         contents.snapshots[serial] = nil
         contents.cells[serial] = nil
         contents.clocks[serial] = nil
         contents.clockLogs[serial] = nil
         contents.states[serial] = nil
-        changed()
     }
 }
