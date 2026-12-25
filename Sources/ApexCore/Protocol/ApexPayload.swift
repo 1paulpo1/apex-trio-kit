@@ -37,11 +37,6 @@ public enum ApexPayload {
         return payload
     }
 
-    /// The one byte of `ControlOpcode.setDelivery`: 0x01 stops delivery, 0x00 starts it.
-    public static func delivery(stopped: Bool) -> [UInt8] {
-        [stopped ? 0x01 : 0x00]
-    }
-
     private static func uint16(_ value: Int) -> [UInt8] {
         [UInt8(value & 0xFF), UInt8((value >> 8) & 0xFF)]
     }
