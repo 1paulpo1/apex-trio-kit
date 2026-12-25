@@ -476,6 +476,17 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
             end("characteristics missing", .letGo, attempt)
             return
         }
+        // A password is set but the pump offers no way to present it: the attempt ends here, with the
+        // password unsent. With none set, 000000, the authorisation service is not needed.
+        if Self.needsPasswordService(
+            password: preferences.btPassword,
+            hasNotify: attempt.authNotify != nil,
+            hasWrite: attempt.authWrite != nil
+        ) {
+            log.error("Apex: the pump offers no Bluetooth password service, not presenting the password")
+            end("auth service missing", .letGo, attempt)
+            return
+        }
         // A password is set: it goes first, the pump refuses the data subscription until it has it. With none set,
         // 000000, the authorisation service is not touched.
         if let authNotify = attempt.authNotify, attempt.authWrite != nil, preferences.btPassword != ApexBtPassword.none {
@@ -483,7 +494,7 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
             peripheral.setNotifyValue(true, for: authNotify)
             return
         }
-        // No password set, or no authorisation service: the data subscription at once. A pump that has a
+        // No password set: the data subscription at once. A pump that has a
         // password after all refuses it, and the user is told.
         guard advance(attempt, from: .authorising, to: .subscribing) else { return }
         trace.event(.ble, attempt.authNotify != nil ? "auth_skipped" : "auth_absent")
@@ -584,6 +595,10 @@ public final class ApexBluetoothLink: NSObject, ApexLink, CBCentralManagerDelega
         }
         log.debug("Apex: password accepted, subscribing")
         attempt.peripheral.setNotifyValue(true, for: notify)
+    }
+
+    static func needsPasswordService(password: String, hasNotify: Bool, hasWrite: Bool) -> Bool {
+        password != ApexBtPassword.none && (!hasNotify || !hasWrite)
     }
 
     private static func text(_ error: Error?) -> String {

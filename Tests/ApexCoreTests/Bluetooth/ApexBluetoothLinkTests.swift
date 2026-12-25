@@ -17,4 +17,12 @@ final class ApexBluetoothLinkTests: XCTestCase {
 
         XCTAssertFalse(link.isConnected)
     }
+
+    func testAPasswordRequiresBothPasswordServiceCharacteristics() {
+        XCTAssertTrue(ApexBluetoothLink.needsPasswordService(password: "123456", hasNotify: true, hasWrite: false))
+        XCTAssertTrue(ApexBluetoothLink.needsPasswordService(password: "123456", hasNotify: false, hasWrite: true))
+        XCTAssertTrue(ApexBluetoothLink.needsPasswordService(password: "123456", hasNotify: false, hasWrite: false))
+        XCTAssertFalse(ApexBluetoothLink.needsPasswordService(password: "123456", hasNotify: true, hasWrite: true))
+        XCTAssertFalse(ApexBluetoothLink.needsPasswordService(password: ApexBtPassword.none, hasNotify: false, hasWrite: false))
+    }
 }
